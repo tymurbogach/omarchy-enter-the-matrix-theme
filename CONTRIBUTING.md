@@ -421,10 +421,19 @@ Every check that did not wait out the idle timer passed. `status` showed a
 tick, and an IPC call drew the rain on demand.
 
 **So the rain covers Omarchy's screensaver, and Omarchy decides when that
-runs.** Omarchy's idle service opens its own screensaver: one fullscreen window
-per monitor, with the app id `org.omarchy.screensaver`. The plugin draws the
-rain on an overlay layer while such a window exists, and the layer takes no
+runs.** Omarchy's idle service opens its own screensaver: one layer surface per
+monitor, with the namespace `org.omarchy.screensaver`. The plugin draws the
+rain on an overlay layer while such a surface is mapped, and its layer takes no
 keyboard and no pointer.
+
+Before Omarchy 4.6 the screensaver was a window, and the plugin watched the
+window list. A layer surface never appears there, so the rain stopped without
+an error. The plugin now follows the `openlayer` and `closelayer` events.
+
+A screensaver picker can write `default`, `matrix` or `gpu` to
+`~/.local/state/omarchy/screensaver-rain`. The rain covers the screensaver only
+for `gpu` or for no file. `OMARCHY_SCREENSAVER_RAIN` on the screensaver process
+overrides the file for one preview.
 
 Stay Awake, the timings in `shell.json`, the idle inhibitors and the key that
 ends the screensaver all stay Omarchy's. `omarchy-system-lock` closes the
@@ -451,14 +460,12 @@ A script that read `enabled` as "idle is allowed" turned a user's Stay Awake
 off when it restored the machine. Save `.enabled` as it is, and restore Stay
 Awake only if it was `true`.
 
-**`omarchy-launch-screensaver` does nothing if any command line holds its app
-id.** It starts with `pgrep -f '[o]rg.omarchy.screensaver' && exit 0`. A test
-command that names `org.omarchy.screensaver`, for example in a `jq` filter,
-matches too. The launcher then exits 0, and no screensaver opens. `pkill -f`
-with the same pattern kills that test shell.
+**`omarchy-launch-screensaver` does nothing if any command line holds its
+namespace.** The binary reads every `/proc/*/cmdline` first. A command that
+names `org.omarchy.screensaver`, for example in a `jq` filter, matches too. The
+launcher then exits 0, and no screensaver opens.
 
-Put such a test in a script file, and build the app id from two strings. The
-command line of `bash test.sh` names neither.
+Put such a test in a script file, or bracket the pattern as `Service.qml` does.
 
 **`qsb` is not on `PATH`: it is at `/usr/lib/qt6/bin/qsb`.** The shipped
 `matrix.frag.qsb` was built with `--glsl 300es,330 --hlsl 50 --msl 12`. Other
@@ -854,7 +861,7 @@ photographs the result:
 | Piece | Show it | Put it away |
 |---|---|---|
 | Wallpaper | `hyprctl dispatch 'hl.dsp.focus({ workspace = "5" })'`, on an empty workspace | the same call with your own workspace |
-| Screensaver | `omarchy-launch-screensaver force` | `pkill -f '[o]rg.omarchy.screensaver'`, as `omarchy-system-lock` does |
+| Screensaver | `omarchy-launch-screensaver force` | `pkill -f '[/]usr/lib/omarchy-screensaver/omarchy-screensaver'`, as `omarchy-system-lock` does |
 | Lock | `omarchy-shell lock preview` | `omarchy-shell lock hidePreview` |
 
 `hyprctl layers -j` lists `matrix-rain-wallpaper` while the desktop rain is
@@ -863,7 +870,7 @@ mapped, and `matrix-rain-screensaver` while the rain covers the screensaver.
 background the plugin sees, and whether it sees Omarchy's screensaver.
 
 Run the screensaver row from a script file, not from a one-line command: see
-the trap about `omarchy-launch-screensaver` and `pgrep -f`.
+the trap about `omarchy-launch-screensaver` and command lines.
 
 `grim` needs a lit, unlocked screen. If the lid is closed or DPMS is off,
 `grim` waits and never returns. If the session is locked, the lock covers the

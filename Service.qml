@@ -1,4 +1,5 @@
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
@@ -23,7 +24,8 @@ Item {
 
   // The plugin has no settings. Omarchy's choices decide both layers: the
   // background says whether the desktop rains, and Omarchy's idle service
-  // says when the screensaver opens.
+  // says when the screensaver opens. A screensaver picker can name another
+  // rain for the screensaver, and then this one stays out of the way.
 
   // --- which background is selected --------------------------------------
   // The rain is picked like any other background in the carousel.
@@ -39,24 +41,66 @@ Item {
 
   // --- the screensaver ----------------------------------------------------
   // Omarchy decides when, and this plugin only paints. At idle.screensaver
-  // seconds, Omarchy's idle service runs omarchy-launch-screensaver. That opens
-  // one fullscreen window per monitor, with the app id below.
+  // seconds, Omarchy's idle service runs omarchy-launch-screensaver. That maps
+  // one layer surface per monitor, with the namespace below.
   //
-  // While such a window is open, the rain covers it. Stay Awake, the timings in
-  // shell.json, idle inhibitors and the key that ends the screensaver all stay
-  // Omarchy's. omarchy-system-lock closes the screensaver, so the rain goes too.
+  // While such a surface is mapped, the rain covers it. Stay Awake, the timings
+  // in shell.json, idle inhibitors and the key that ends the screensaver all
+  // stay Omarchy's. omarchy-system-lock closes the screensaver, so the rain
+  // goes too.
   //
   // Up to 1.2.0 the pack switched Omarchy's screensaver off and ran an idle
   // monitor of its own. A third-party service gets a scoped shell
   // (built in `shell.qml`) that cannot see Stay Awake, the timings or the lock.
   // That monitor never started, and no screensaver came up at all.
-  readonly property string screensaverAppId: "org.omarchy.screensaver"
-  readonly property bool screensaverOpen: {
-    var toplevels = ToplevelManager.toplevels.values
-    for (var i = 0; i < toplevels.length; i++) {
-      if (toplevels[i].appId === root.screensaverAppId) return true
+  readonly property string screensaverNamespace: "org.omarchy.screensaver"
+  property bool screensaverOpen: false
+
+  // Prints "rain" when a screensaver is mapped and this rain is the chosen one.
+  // OMARCHY_SCREENSAVER_RAIN on the screensaver process overrides the choice
+  // file, which is how a preview shows one rain without changing the choice.
+  // The patterns are bracketed because the screensaver refuses to start while
+  // any command line holds its namespace.
+  readonly property string screensaverScript: [
+    'hyprctl layers -j | jq -e \'any(.. | objects; (.namespace? // "") | test("^org[.]omarchy[.]screensaver$"))\' >/dev/null || exit 0',
+    'choice=""',
+    'pid=$(pgrep -nf "^/usr/lib/omarchy-screensaver/omarchy[-]screensaver") && choice=$(tr "\\0" "\\n" 2>/dev/null <"/proc/$pid/environ" | sed -n "s/^OMARCHY_SCREENSAVER_RAIN=//p")',
+    '[[ -n $choice ]] || choice=$(cat "$HOME/.local/state/omarchy/screensaver-rain" 2>/dev/null)',
+    '[[ -z $choice || $choice == gpu ]] && echo rain'
+  ].join("\n")
+
+  // A monitor maps and unmaps its surface on its own, so each event asks the
+  // compositor again. An event during a read is kept, and read after it.
+  property bool screensaverPending: false
+
+  Process {
+    id: screensaverProbe
+    command: ["bash", "-c", root.screensaverScript]
+    stdout: StdioCollector {
+      onStreamFinished: root.screensaverOpen = String(text || "").trim() === "rain"
     }
-    return false
+    onExited: function() {
+      if (!root.screensaverPending) return
+      root.screensaverPending = false
+      Qt.callLater(root.refreshScreensaver)
+    }
+  }
+
+  function refreshScreensaver() {
+    if (screensaverProbe.running) {
+      root.screensaverPending = true
+      return
+    }
+    screensaverProbe.running = true
+  }
+
+  Connections {
+    target: Hyprland
+
+    function onRawEvent(event) {
+      if ((event.name === "openlayer" || event.name === "closelayer") && event.data === root.screensaverNamespace)
+        root.refreshScreensaver()
+    }
   }
 
   // The current background is a symlink, and omarchy-theme-bg-set replaces it
@@ -119,7 +163,10 @@ Item {
     }
   }
 
-  Component.onCompleted: root.refreshBackground()
+  Component.onCompleted: {
+    root.refreshBackground()
+    root.refreshScreensaver()
+  }
 
   // --- layer 1: the live wallpaper ---------------------------------------
   Variants {
@@ -191,12 +238,13 @@ Item {
       // wherever the last one left it.
       onVisibleChanged: if (visible) screensaverRain.restart()
 
-      // Overlay, so the rain sits above Omarchy's fullscreen screensaver window.
+      // Overlay, so the rain sits above Omarchy's screensaver layer. This panel
+      // maps after it, which puts it on top.
       WlrLayershell.namespace: "matrix-rain-screensaver"
       WlrLayershell.layer: WlrLayer.Overlay
       // No keyboard and no pointer. Every key and every mouse movement reaches
       // Omarchy's screensaver underneath, and that window alone decides when
-      // it ends. It also hides the pointer itself (bin/omarchy-screensaver).
+      // it ends. It also hides the pointer itself.
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       exclusionMode: ExclusionMode.Ignore
       mask: Region {}

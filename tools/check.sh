@@ -184,7 +184,15 @@ for needle in ("IdleMonitor", "firstPartyServiceFor", "shellConfig", "_services"
     if needle in service:
         bad(f"Service.qml uses {needle}: the rain must follow Omarchy's screensaver, not decide on its own")
 if '"org.omarchy.screensaver"' not in service:
-    bad("Service.qml does not follow Omarchy's screensaver window (org.omarchy.screensaver)")
+    bad("Service.qml does not follow Omarchy's screensaver layer (org.omarchy.screensaver)")
+# Since Omarchy 4.6 the screensaver is a layer surface. A window list never
+# shows it, and the rain then never covers it.
+if "ToplevelManager" in service or "openlayer" not in service or "closelayer" not in service:
+    bad("Service.qml does not follow the screensaver through compositor layer events")
+# The binary refuses to start while any command line holds its layer name, so
+# the service's own probe must not spell it in the command it runs.
+if "org[.]omarchy[.]screensaver" not in service:
+    bad("Service.qml probes for the screensaver with a command line that blocks its launch")
 if "omarchy-toggle screensaver-off on" in cli:
     bad("bin/omarchy-matrix switches Omarchy's screensaver off: that flag belongs to the user")
 # The backlight hook is a complete, removable initramfs layer. It must run
