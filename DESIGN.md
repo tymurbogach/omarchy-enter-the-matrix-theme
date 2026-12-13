@@ -161,8 +161,13 @@ the passphrase, then drawn in blocks, looked like a third.
 
 The boot messages are Omarchy's, untouched. It installs as a **separate** theme
 at `/usr/share/plymouth/themes/omarchy-matrix/`, never overwriting its own:
-going back is `omarchy plymouth reset`. The `post-update.d` hook derives it
+going back is `omarchy-matrix boot off`. The `post-update.d` hook derives it
 again after every `omarchy update`.
+
+Since Omarchy 4.6, Plymouth only draws the shutdown and the reboot. Omarchy
+draws the boot screen itself, and an initramfs hook draws this same design over
+it from the same pictures (`initcpio/splash/MatrixSplash.qml`). The password
+dialog described above is the design that screen keeps.
 
 Details that explain the design, each of them forced by something:
 
@@ -235,11 +240,10 @@ real splash in a window, through Plymouth's own X11 renderer, inside a user
 namespace that needs no `sudo` and cannot touch your actual boot -- down to
 hiding `label-pango` and every font but the three the initramfs would have.
 
-> **If your disk is encrypted**, Plymouth is also what asks for your passphrase.
-> That is why the patch adds a callback rather than editing one, and why the
-> pack falls back to Omarchy's dialog rather than to no dialog. If anything goes
-> wrong: `omarchy plymouth reset` from a running system, or `plymouth.enable=0`
-> on the kernel line from your boot loader.
+> **If your disk is encrypted**, the boot screen is what asks for your
+> passphrase. That is why the hook only draws over Omarchy's screen, and leaves
+> it alone when anything does not fit. If anything goes wrong: Escape for the
+> console prompt, or `omarchy-matrix boot off` from a running system.
 
 ## What is inside
 
@@ -249,7 +253,7 @@ hiding `label-pango` and every font but the three the initramfs would have.
 | `shell.{bar,menu,launcher,notifications}.toml` | Shell section overrides: they give the bar and the cards some relief, which otherwise all paint the same black. |
 | `backgrounds/` | The carousel. `00-pills-hands.jpg` is the default, so installing only the theme still gives you a wallpaper. All of them are stills: film frames and stylised rain. |
 | `live/` | The rain's still, `0-live-rain.png`: thumbnail, marker and fallback in one. It is not in the carousel, so the theme alone never offers it. The pack links it into Omarchy's folder for your own backgrounds of this theme, which Omarchy lists first, so a theme set starts on the rain. The plugin finds it by the `-live-` in its name. |
-| `unlock.png`, `preview-unlock.png` | The static boot mark: the typed first line in its pale core with halo, no cursor, and its card there: that line over the framed `enter password` panel with its centred dash row. With the pack, the same card installs the animation instead, where `logo.png` goes invisible and the lines are typed. |
+| `unlock.png`, `preview-unlock.png` | The static boot mark: the typed first line in its pale core with halo, no cursor, and its card there: that line over the framed `enter password` panel with its centred dash row. Omarchy 4.6 does not draw them at boot; `splash_*` in `colors.toml` colours its screens instead. |
 | `manifest.json`, `Service.qml`, `MatrixRain.qml`, `matrix.frag.qsb`, `glyphs.png` | The plugin. |
 | `provider.json` | The only file that names this provider — slug, plugin ids, Plymouth theme and colours, the lines typed at boot. Everything else is machinery. |
 | `bin/` | `omarchy-matrix`, the one command on PATH (a link to the share dir). |
@@ -261,7 +265,7 @@ hiding `label-pango` and every font but the three the initramfs would have.
 
 Up to 1.2.x each piece had a switch, in the CLI, in a settings file and in a
 bar widget. Omarchy already decides every piece: Appearance › Background, its idle
-service, the theme, Appearance › Unlock. Two answers to one question could
+service, the theme. Two answers to one question could
 disagree, so the pack keeps only Omarchy's. `omarchy-matrix status` asks the
 machinery for each ✓, never a setting.
 

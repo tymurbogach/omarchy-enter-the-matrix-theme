@@ -1,5 +1,11 @@
 mode = "dark"
 
+# Omarchy 4.6 draws the boot screen, the login screen and the startup cover in
+# these. Black, so that nothing changes colour around the Matrix boot screen,
+# with the prompt's ice blue on it. The accent stays the theme's green.
+splash_background = "#000000"
+splash_foreground = "#B2DDE5"
+
 # --- soft-dark variant: the film's own shadows --------------------------------
 # The void (#080C08) is darker and colder than any black the film ever shows:
 # the pills scene sits at #171716, Neo's sleep at #0E170C, Morpheus in warm

@@ -64,7 +64,7 @@ There is nothing to switch. Omarchy's own menus decide, and the rain follows:
 | Desktop | **Appearance › Background.** The rain is one background in the list, and any other background stops it. A theme set starts on the rain. It always rains while the rain is the background, on mains and on battery, with windows open or not. |
 | Screensaver | **Omarchy.** The rain covers Omarchy's own screensaver whenever Omarchy opens it, unless a screensaver picker saved another choice. Your idle timing, Stay Awake, the key that ends it and the lock that follows it all stay Omarchy's. |
 | Lock | **The theme.** Rain behind the password field whenever the theme is on. The lock is derived from your own, never shipped as a copy, so Omarchy's PAM and fingerprint flows keep arriving. |
-| Boot | **`omarchy-matrix boot on`.** The lines from the film type while you enter the disk password, and two more on the way out, different for a shutdown and for a reboot. A wrong password shows ACCESS DENIED. `boot off` removes it. Either way it is one rebuild of the initramfs, and it asks for your password. Before Omarchy 4.6, **Appearance › Unlock** does the same. |
+| Boot | **`omarchy-matrix boot on`.** The lines from the film type while you enter the disk password, and two more on the way out, different for a shutdown and for a reboot. A wrong password shows ACCESS DENIED. `boot off` removes it. Either way it is one rebuild of the initramfs, and it asks for your password. |
 
 The command line has five commands:
 
@@ -170,7 +170,7 @@ stands down and opens the same terminal.
 
 ## Requirements
 
-Omarchy 4.5, `jq`, `git`, `python3`, and network for the install and for
+Omarchy 4.6, `jq`, `git`, `python3`, and network for the install and for
 updates. The boot splash also needs ImageMagick and `sudo`.
 
 ## What it touches on your system
@@ -183,7 +183,7 @@ bar:
 ~/.config/omarchy/plugins/io.github.tymurbogach.enter-the-matrix/       the plugin
 ~/.config/omarchy/backgrounds/enter-the-matrix/0-live-rain.png          a link: the rain, in Appearance › Background
 ~/.config/omarchy/hooks/{theme-set,post-update}.d/enter-the-matrix      generated wrappers
-~/.config/omarchy/extensions/omarchy-menu.jsonc                         one marked block: Appearance › Unlock, Remove › Theme
+~/.config/omarchy/extensions/omarchy-menu.jsonc                         one marked block: Remove › Theme
 ~/.config/omarchy/shell.json                                            Omarchy's list of enabled plugins
 ~/.local/bin/omarchy-matrix                                             link to the share dir
 ~/.local/share/omarchy-matrix/                                          the pack itself, and the theme to return to
@@ -197,17 +197,13 @@ bar:
 
 The lock and Plymouth theme are derived. The initcpio files are an additive
 hook and configuration fragment. Neither overwrites an Omarchy source file.
-`omarchy.lock` stays where it was. Plymouth's `omarchy` theme changes only
-through Omarchy's own `omarchy plymouth set by theme`, the command that its
-Appearance › Unlock menu runs.
+`omarchy.lock` stays where it was, and so does Plymouth's `omarchy` theme.
 
-The two menu rows are derived too: the pack builds each one from Omarchy's own
-row on every run, and if Omarchy changes a row, Omarchy's original comes back.
+The menu row is derived too: the pack builds it from Omarchy's own row on every
+run, and if Omarchy changes that row, Omarchy's original comes back.
 
-"Only while it is on" is meant literally, including the system paths: another
-card in Appearance › Unlock hands the splash back **and** removes them. Nothing is
-left behind, whether or not you ever
-uninstall.
+"Only while it is on" is meant literally, including the system paths: `boot
+off` removes them. Nothing is left behind, whether or not you ever uninstall.
 
 ## The backgrounds
 

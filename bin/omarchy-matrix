@@ -10,8 +10,8 @@
 #
 # While this theme is current, the rain covers the desktop when the rain is the
 # background (Appearance > Background), covers Omarchy's screensaver whenever
-# Omarchy opens it, and sits behind the lock. The boot splash follows
-# Appearance > Unlock. Another theme stands the pack down.
+# Omarchy opens it, and sits behind the lock. The boot screens follow
+# `boot on|off`. Another theme stands the pack down.
 #
 # Which pack this is comes from provider.json, below: everything in here is
 # machinery, and the provider contributes the shader, its assets and its names.
@@ -68,27 +68,10 @@ pack_in_effect() {
 # identifies a theme by comparing logo.png inside Omarchy's OWN theme folder,
 # and ours is a separate theme that it cannot see. `plymouth-set-default-theme`
 # with no arguments prints the real answer and needs no sudo.
-# Since 4.6 the boot screen is our hook over Omarchy's splash, and Plymouth only
-# draws shutdown and reboot. Either one means the splash is on. Before 4.6 the
-# hook is inert, so only the Plymouth theme counts there.
+# The boot screen is our hook over Omarchy's splash, and Plymouth draws the
+# shutdown and reboot lines. Either one means the Matrix boot is on.
 boot_applied() {
-  [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]] ||
-    { omarchy_has_splash && splash_overlay_installed; }
-}
-
-# How to turn the Matrix boot on. 4.6 removed Appearance › Unlock.
-boot_on_hint() {
-  if omarchy_has_splash; then
-    printf '%s boot on' "$SELF"
-  else
-    printf 'Appearance › Unlock or %s boot on' "$SELF"
-  fi
-}
-
-# Omarchy's own still splash carries this theme when its logo is the theme's
-# unlock.png. That is how `omarchy plymouth current` knows a theme.
-omarchy_boot_is_ours() {
-  [[ $(omarchy-plymouth-current 2>/dev/null) == "$SLUG" ]]
+  [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]] || splash_overlay_installed
 }
 
 # A lock is ours AND actually in charge. Merely having the clone on disk is not
@@ -386,14 +369,9 @@ stand_down() {
   remove_lock_clone
 }
 
-# The screen before login. Needs sudo and rebuilds the initramfs, so it never
-# happens on its own: only on a first install that took the red pill, from
-# Omarchy's Appearance > Unlock (lib/derive-menu.py), or by hand.
-#
-# derive-plymouth.py adds the animation as a theme of its own beside Omarchy's,
-# and makes it the default: one rebuild, like any other card in Unlock.
-# Omarchy's still splash is not installed underneath. That took a second
-# rebuild, only so that Unlock would mark this card.
+# The screens at boot, shutdown and reboot. Needs sudo and rebuilds the
+# initramfs, so it never happens on its own: only on a first install that took
+# the red pill, or by hand.
 derive_boot() {
   OMARCHY_MATRIX_PROVIDER="$PROVIDER" "$ROOT/lib/derive-plymouth.py"
 }
@@ -402,49 +380,18 @@ derive_boot() {
 # live once in lib/pack.sh, so Off cannot miss a file. Tests point ETC_ROOT
 # at a scratch dir; empty means the real /etc.
 
-# Omarchy's own splash folder. The path comes from a variable so tests can
-# point it at a scratch dir. See CONTRIBUTING.md: when this folder is not
-# owned by root or is writable by group or others, every Appearance › Unlock
-# choice fails while the terminal still prints "Done!".
-OMARCHY_SPLASH_DIR="${OMARCHY_MATRIX_OMARCHY_SPLASH_DIR:-/usr/share/plymouth/themes/omarchy}"
-
 # The Matrix theme folder. Its own function so tests can stub it.
 matrix_theme_dir_present() {
   [[ -d /usr/share/plymouth/themes/$PLYMOUTH_THEME ]]
 }
 
-# True when the animation is not the default but something of the Matrix
-# splash is still there: the early hook in /etc, the theme folder, or
-# Omarchy's still splash carrying this theme's card. Omarchy's own commands
-# (Appearance › Unlock native row, plymouth set|reset, refresh plymouth)
-# never remove these, so status and doctor name them. Never runs sudo.
+# True when the Matrix boot is off but something of it is still there: a hook
+# in /etc, or the theme folder. status and doctor name it. Never runs sudo.
 boot_leftovers() {
   boot_applied && return 1
   early_backlight_present && return 0
   splash_overlay_present && return 0
-  matrix_theme_dir_present && return 0
-  omarchy_boot_is_ours
-}
-
-# True when Omarchy's own splash folder exists but root does not own it, or
-# group or others can write to it. Read-only: only stat, never sudo.
-omarchy_splash_permissions_bad() {
-  local dir="${1:-$OMARCHY_SPLASH_DIR}" owner perms group other
-  [[ -d $dir ]] || return 1
-  owner=$(stat -c %U "$dir" 2>/dev/null) || return 1
-  perms=$(stat -c %a "$dir" 2>/dev/null) || return 1
-  [[ $owner == root ]] || return 0
-  group=$(( (10#$perms / 10) % 10 ))
-  other=$(( 10#$perms % 10 ))
-  (( (group & 2) != 0 || (other & 2) != 0 ))
-}
-
-warn_omarchy_splash_permissions() {
-  local dir="${1:-$OMARCHY_SPLASH_DIR}"
-  omarchy_splash_permissions_bad "$dir" || return 0
-  echo "$SELF: $dir is not owned by root or is writable by group or others." >&2
-  echo "  Appearance › Unlock then fails, and the terminal still prints \"Done!\"" >&2
-  echo "  Repair with: sudo chown root:root \"$dir\" and sudo chmod 755 \"$dir\"" >&2
+  matrix_theme_dir_present
 }
 
 # Remove it before a rebuild, otherwise an old initramfs would still run it
@@ -459,21 +406,15 @@ remove_early_backlight() {
   sudo rm -f "$EARLY_HOOK" "$EARLY_INSTALL" "$EARLY_CONFIG"
 }
 
-# Only reset when a Matrix splash is the one installed: the animation, or
-# Omarchy's still one. Resetting unconditionally rebuilt the initramfs for
-# nothing, and dragged somebody who had picked `spinner` back to Omarchy's,
-# overriding a choice the pack never made. The directory goes either way.
+# Only take back the Plymouth theme when it is ours: somebody who picked
+# another one keeps it. The theme folder goes either way.
 boot_off() {
-  local rebuild=0 restored=0
+  local rebuild=0
   if remove_early_backlight; then rebuild=1; fi
   if remove_splash_overlay; then rebuild=1; fi
-  if [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]] || omarchy_boot_is_ours; then
-    restore_plymouth_default || restored=$?
-    case $restored in
-    0) rebuild=1 ;;
-    2) rebuild=0 ;;
-    *) return 1 ;;
-    esac
+  if [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]]; then
+    sudo plymouth-set-default-theme omarchy || return 1
+    rebuild=1
   fi
   if ((rebuild)); then
     initramfs_rebuild || return 1
@@ -481,11 +422,9 @@ boot_off() {
   remove_plymouth_theme
 }
 
-# The boot layer also owns its theme and text face. `omarchy plymouth reset`
-# puts Omarchy's theme back but leaves ours in /usr/share/plymouth/themes, so
-# off takes it back too. Always AFTER the reset, never before: pulling the
-# folder out from under a theme that is still the default boots to a black
-# screen.
+# The boot layer also owns its theme and text face. Always AFTER Plymouth's
+# default is Omarchy's again: pulling the folder out from under a theme that is
+# still the default boots to a black screen.
 remove_plymouth_theme() {
   local dir="/usr/share/plymouth/themes/$PLYMOUTH_THEME"
   [[ -d $dir ]] && sudo rm -rf "$dir"
@@ -495,11 +434,10 @@ remove_plymouth_theme() {
   fi
 }
 
-# Two rows of Omarchy's menu (lib/derive-menu.py): in Appearance > Unlock the card of
-# this theme boots animated, and Remove > Theme takes the pack with the theme.
-# They follow the system and not the theme, so they stay while another theme
-# is current.
-apply_unlock_menu() {
+# One row of Omarchy's menu (lib/derive-menu.py): Remove > Theme takes the pack
+# with the theme. It follows the system and not the theme, so it stays while
+# another theme is current.
+apply_menu() {
   OMARCHY_MATRIX_PROVIDER="$PROVIDER" "$ROOT/lib/derive-menu.py"
 }
 
@@ -540,7 +478,7 @@ cmd_hook_theme_remove() {
   omarchy-launch-floating-terminal-with-presentation "'$BIN_DIR/$CLI' uninstall" >/dev/null 2>&1 &
 }
 
-# After `omarchy update`: the lock, the boot splash and the Unlock row come from
+# After `omarchy update`: the lock, the boot splash and the menu row come from
 # Omarchy's sources, so derive them again from the fresh ones.
 cmd_hook_post_update() {
   cmd_doctor >/dev/null 2>&1 || true
@@ -556,9 +494,9 @@ cmd_hook_post_update() {
   # Only while something of ours is up: under another theme, with Omarchy's
   # splash, the rows are Omarchy's anyway and a notice would only be noise.
   if pack_in_effect || boot_applied; then
-    if ! apply_unlock_menu >/dev/null 2>&1; then
+    if ! apply_menu >/dev/null 2>&1; then
       omarchy-notification-send -g 󰟵 "$DISPLAY_NAME" \
-        "Omarchy's menu has changed, so Appearance › Unlock or Remove › Theme is Omarchy's own for now." \
+        "Omarchy's menu has changed, so Remove › Theme is Omarchy's own for now." \
         2>/dev/null || true
     fi
   fi
@@ -575,10 +513,8 @@ cmd_hook_post_update() {
   # Leftovers survive Omarchy's own splash switches, and this hook runs with
   # its output discarded. Name the remedy out loud, whichever theme is current.
   if boot_leftovers; then
-    local what="The Matrix boot splash left files behind."
-    omarchy_boot_is_ours && what="Omarchy's still splash carries this theme's card, not the Matrix splash."
     omarchy-notification-send -g 󰟵 "$DISPLAY_NAME" \
-      "$what For the animation: $(boot_on_hint). To remove it all: $SELF boot off." \
+      "The Matrix boot splash left files behind. For the animation: $SELF boot on. To remove it all: $SELF boot off." \
       2>/dev/null || true
   fi
 }
@@ -640,9 +576,7 @@ cmd_status() {
   fi
 
   if boot_applied; then
-    if ! omarchy_has_splash; then
-      status_row on boot "the lines from the film, before login"
-    elif ! splash_overlay_installed; then
+    if ! splash_overlay_installed; then
       status_row off boot "shutdown and reboot only. For the boot screen: $SELF boot on"
     elif ! splash_overlay_fits "$ROOT"; then
       status_row off boot "Omarchy's splash has changed, so its own boot screen shows. Shutdown and reboot keep the lines"
@@ -650,22 +584,18 @@ cmd_status() {
       status_row on boot "the lines from the film, before login"
     fi
   elif boot_leftovers; then
-    if omarchy_boot_is_ours; then
-      status_row off boot "Omarchy's still splash with this theme's card. For the animation: $(boot_on_hint). To remove it all: $SELF boot off"
-    else
-      status_row off boot "files of the Matrix splash left behind. For the animation: $(boot_on_hint). To remove it all: $SELF boot off"
-    fi
+    status_row off boot "files of the Matrix splash left behind. For the animation: $SELF boot on. To remove it all: $SELF boot off"
   else
-    status_row off boot "Omarchy's splash. For the Matrix one: $(boot_on_hint)"
+    status_row off boot "Omarchy's splash. For the Matrix one: $SELF boot on"
   fi
 }
 
-# 2.0 needs Omarchy 4.5 and no uncleaned 1.x install (lib/pack.sh). Doctor and
+# 2.1 needs Omarchy 4.6 and no uncleaned 1.x install (lib/pack.sh). Doctor and
 # friends say so out loud; hooks stay silent and do nothing.
 require_pack_runtime() {
   local version
   version=$(omarchy version 2>/dev/null || echo unknown)
-  pack_version_ok || fail "this pack needs Omarchy 4.5 or newer (this is $version). Update Omarchy first."
+  pack_version_ok || fail "this pack needs Omarchy 4.6 or newer (this is $version). Update Omarchy first."
   if legacy_install_present; then
     fail "Desinstala 1.x primero: $CLI uninstall, después instala 2.0"
   fi
@@ -681,9 +611,9 @@ cmd_doctor() {
   # whichever theme is current. Omarchy shows it only under this theme.
   theme=$(theme_dir) || theme=""
   [[ -z $theme ]] || offer_live_background "$theme"
-  # Appearance > Unlock belongs to the boot splash, which follows the system and not
-  # the theme, so it is derived again whichever theme is current.
-  apply_unlock_menu >/dev/null || failures=1
+  # The menu row follows the system and not the theme, so it is derived again
+  # whichever theme is current.
+  apply_menu >/dev/null || failures=1
   if pack_in_effect; then
     sync_plugin || failures=1
     apply_lock || failures=1
@@ -696,9 +626,6 @@ cmd_doctor() {
     stand_down
   fi
   finish_changes || failures=1
-  # Omarchy's publisher refuses a theme folder that root does not own, or
-  # that group or others can write to. Warn only: this changes no exit code.
-  warn_omarchy_splash_permissions || true
   cmd_status
   return $failures
 }
@@ -761,7 +688,7 @@ uninstall) exec "$ROOT/uninstall.sh" "$@" ;;
 hook)
   # What the generated hooks call back into. Not for hands: no output, no
   # questions, failures swallowed the way a hook expects. On an Omarchy older
-  # than 4.5, or with a 1.x install still around, the pack does nothing.
+  # than 4.6, or with a 1.x install still around, the pack does nothing.
   event="${1:-}"; shift || true
   pack_version_ok || exit 0
   if legacy_install_present; then exit 0; fi

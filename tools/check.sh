@@ -616,17 +616,9 @@ exec "${mapped[@]}"
 SH
   cat >"$root/fakebin/plymouth-set-default-theme" <<'SH'
 #!/bin/bash
-cat "$STUB_STATE/current_plymouth"
-SH
-  cat >"$root/fakebin/omarchy-plymouth-current" <<'SH'
-#!/bin/bash
-cat "$STUB_STATE/omarchy_current"
-SH
-  cat >"$root/fakebin/omarchy-plymouth-reset" <<'SH'
-#!/bin/bash
+(($#)) || exec cat "$STUB_STATE/current_plymouth"
 echo "reset" >>"$STUB_STATE/calls.log"
-if [[ -f $STUB_STATE/reset_fail ]]; then exit 1; fi
-printf 'omarchy\n' >"$STUB_STATE/current_plymouth"
+printf '%s\n' "$1" >"$STUB_STATE/current_plymouth"
 SH
   cat >"$root/fakebin/limine-mkinitcpio" <<'SH'
 #!/bin/bash
@@ -643,7 +635,7 @@ SH
   chmod +x "$root/fakebin/"*
 }
 
-uninstall_setup_case() { # <root> <theme> <current> <omarchy>: fresh fixtures
+uninstall_setup_case() { # <root> <theme> <current>: fresh fixtures
   local root="$1" theme="$2"
   rm -rf "${root:?}/home" "${root:?}/state" "${root:?}/etc" "${root:?}/usr" \
     "$root/sudo.log" "$root/out.log"
@@ -658,7 +650,6 @@ uninstall_setup_case() { # <root> <theme> <current> <omarchy>: fresh fixtures
   printf 'x\n' >"$root/usr/share/plymouth/themes/$theme/$theme.plymouth"
   printf 'x\n' >"$root/usr/share/fonts/omarchy-matrix/face.ttf"
   printf '%s\n' "$3" >"$root/state/current_plymouth"
-  printf '%s\n' "$4" >"$root/state/omarchy_current"
   chmod +x "$root/fakebin/limine-mkinitcpio"
 }
 
@@ -700,53 +691,40 @@ uninstall_did_reset() { # <root>
 
 check_uninstall_removal() {
   section "uninstall removes the boot splash (stub sudo)"
-  local tmp slug theme
+  local tmp theme
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
-  slug=$(jq -r .slug "$ROOT/provider.json")
   theme=$(jq -r .plymouth.theme "$ROOT/provider.json")
   uninstall_write_stubs "$tmp"
 
-  # The animation is the default, so uninstall resets instead of rebuilding.
-  # Every file goes, the reset runs, no rebuild runs.
-  uninstall_setup_case "$tmp" "$theme" "$theme" "other"
+  # The Matrix theme is the Plymouth default: it is handed back, and one
+  # rebuild covers that and the hooks.
+  uninstall_setup_case "$tmp" "$theme" "$theme"
   uninstall_run "$tmp" "$ROOT/uninstall.sh" ||
     fail "uninstall exits nonzero on the reset path"
   uninstall_assert_gone "$tmp" "$theme" ||
     fail "uninstall leaves splash files behind on the reset path"
   uninstall_did_reset "$tmp" ||
-    fail "uninstall does not reset while the animation is the default"
-  [[ $(uninstall_rebuilds "$tmp") == 0 ]] ||
-    fail "uninstall rebuilds after a reset"
+    fail "uninstall does not reset while the Matrix theme is the default"
+  [[ $(uninstall_rebuilds "$tmp") == 1 ]] ||
+    fail "uninstall does not rebuild exactly once on the reset path"
 
-  # No Matrix splash is the default, so the hook removal ends in exactly one
-  # rebuild and no reset.
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  # Another theme is the default: it stays, and the hook removal ends in
+  # exactly one rebuild.
+  uninstall_setup_case "$tmp" "$theme" "other"
   uninstall_run "$tmp" "$ROOT/uninstall.sh" ||
     fail "uninstall exits nonzero on the rebuild path"
   uninstall_assert_gone "$tmp" "$theme" ||
     fail "uninstall leaves splash files behind on the rebuild path"
   uninstall_did_reset "$tmp" &&
-    fail "uninstall resets when no Matrix splash is the default"
+    fail "uninstall resets a Plymouth theme that is not ours"
   [[ $(uninstall_rebuilds "$tmp") == 1 ]] ||
     fail "uninstall does not rebuild exactly once on the rebuild path"
   grep -q "^limine-mkinitcpio$" "$tmp/sudo.log" 2>/dev/null ||
     fail "uninstall rebuilds without limine-mkinitcpio"
 
-  # --keep-theme: a still splash carrying this theme stays (no reset), but the
-  # files go and the rebuild still runs exactly once.
-  uninstall_setup_case "$tmp" "$theme" "other" "$slug"
-  uninstall_run "$tmp" "$ROOT/uninstall.sh" --keep-theme ||
-    fail "uninstall --keep-theme exits nonzero"
-  uninstall_assert_gone "$tmp" "$theme" ||
-    fail "uninstall --keep-theme leaves splash files behind"
-  uninstall_did_reset "$tmp" &&
-    fail "uninstall --keep-theme resets a still splash it must keep"
-  [[ $(uninstall_rebuilds "$tmp") == 1 ]] ||
-    fail "uninstall --keep-theme does not rebuild exactly once"
-
   # Nothing installed, nothing live: no reset, no rebuild, no failure.
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  uninstall_setup_case "$tmp" "$theme" "other"
   rm -f "$tmp/etc/initcpio/hooks/omarchy-matrix-backlight" \
     "$tmp/etc/initcpio/install/omarchy-matrix-backlight" \
     "$tmp/etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf"
@@ -762,7 +740,7 @@ check_uninstall_removal() {
   # Without Limine's wrapper the plain rebuild runs instead, still once. The
   # live machine has a real limine-mkinitcpio, so hide the name behind an
   # exported `command` while the uninstall runs, then undefine it again.
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  uninstall_setup_case "$tmp" "$theme" "other"
   command() {
     if [[ ${1:-} == -v && ${2:-} == limine-mkinitcpio ]]; then return 1; fi
     builtin command "$@"
@@ -787,7 +765,7 @@ check_uninstall_removal() {
   # Without the /etc removal the hook files stay.
   sed 's|sudo rm -f "$EARLY_HOOK" "$EARLY_INSTALL" "$EARLY_CONFIG"|false|' \
     "$ROOT/uninstall.sh" >"$tmp/mut/uninstall.sh"
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  uninstall_setup_case "$tmp" "$theme" "other"
   uninstall_run "$tmp" "$tmp/mut/uninstall.sh" >/dev/null 2>&1 || true
   if uninstall_assert_gone "$tmp" "$theme" 2>/dev/null; then
     fail "negative control: omitting the hook removal still passes"
@@ -795,7 +773,7 @@ check_uninstall_removal() {
   # Without the theme removal the theme folder stays.
   sed 's|sudo rm -rf "/usr/share/plymouth/themes/\$PLYMOUTH_THEME"|false|' \
     "$ROOT/uninstall.sh" >"$tmp/mut/uninstall.sh"
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  uninstall_setup_case "$tmp" "$theme" "other"
   uninstall_run "$tmp" "$tmp/mut/uninstall.sh" >/dev/null 2>&1 || true
   if uninstall_assert_gone "$tmp" "$theme" 2>/dev/null; then
     fail "negative control: omitting the theme removal still passes"
@@ -803,7 +781,7 @@ check_uninstall_removal() {
   # Without the boot face removal the fonts folder stays.
   sed 's|sudo rm -rf /usr/share/fonts/omarchy-matrix|false|' \
     "$ROOT/uninstall.sh" >"$tmp/mut/uninstall.sh"
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  uninstall_setup_case "$tmp" "$theme" "other"
   uninstall_run "$tmp" "$tmp/mut/uninstall.sh" >/dev/null 2>&1 || true
   if uninstall_assert_gone "$tmp" "$theme" 2>/dev/null; then
     fail "negative control: omitting the boot face removal still passes"
@@ -811,7 +789,7 @@ check_uninstall_removal() {
   # Without the rebuild the initramfs is never rebuilt.
   sed 's#initramfs_rebuild || {#true || {#' \
     "$ROOT/uninstall.sh" >"$tmp/mut/uninstall.sh"
-  uninstall_setup_case "$tmp" "$theme" "other" "other"
+  uninstall_setup_case "$tmp" "$theme" "other"
   uninstall_run "$tmp" "$tmp/mut/uninstall.sh" >/dev/null 2>&1 || true
   if [[ $(uninstall_rebuilds "$tmp") == 1 ]]; then
     fail "negative control: omitting the rebuild still passes"
@@ -1039,33 +1017,17 @@ PY
   ) || failures=$((failures + 1))
 }
 
-# --- Unlock row ------------------------------------------------------------
-# The derived row, against this machine's Omarchy menu, in a scratch HOME. Each
-# choice runs through a fake switcher and a fake launcher, so every branch is
-# seen without sudo and without a terminal.
+# --- menu row --------------------------------------------------------------
+# The derived row, against this machine's Omarchy menu, in a scratch HOME.
 
-# One menu per case: the installed one, and a 4.5 fixture with an Unlock row.
-# Omarchy 4.6 removed that row, so the installed menu alone would not cover it.
 check_menu() {
-  section "Unlock row (lib/derive-menu.py)"
-  local omarchy="${OMARCHY_PATH:-/usr/share/omarchy}" fixture
+  section "Remove > Theme row (lib/derive-menu.py)"
+  local omarchy="${OMARCHY_PATH:-/usr/share/omarchy}"
   if [[ ! -f $omarchy/default/omarchy/omarchy-menu.jsonc ]]; then
     echo "  skip: no Omarchy menu installed" >&2
     return 0
   fi
   check_menu_case "$omarchy"
-
-  fixture=$(mktemp -d)
-  mkdir -p "$fixture/default/omarchy" "$fixture/config/omarchy/extensions"
-  cp "$omarchy/config/omarchy/extensions/omarchy-menu.jsonc" "$fixture/config/omarchy/extensions/"
-  cat >"$fixture/default/omarchy/omarchy-menu.jsonc" <<'JSON'
-{
-  "appearance.unlock": {"icon":"u","label":"Unlock","action":"unlock=$(omarchy-plymouth-switcher); if [[ $unlock == default ]]; then omarchy-launch-floating-terminal-with-presentation omarchy-plymouth-reset; elif [[ -n $unlock ]]; then omarchy-launch-floating-terminal-with-presentation \"omarchy-plymouth-set-by-theme $(printf %q \"$unlock\")\"; fi"},
-  "remove.theme": {"icon":"t","label":"Theme","action":"omarchy-theme-remove"}
-}
-JSON
-  check_menu_case "$fixture"
-  rm -rf "$fixture"
 }
 
 check_menu_case() { # <omarchy path>
@@ -1073,32 +1035,21 @@ check_menu_case() { # <omarchy path>
   (
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    mkdir -p "$tmp/home" "$tmp/fake"
+    mkdir -p "$tmp/home"
     export HOME="$tmp/home" OMARCHY_PATH="$omarchy" OMARCHY_MATRIX_PROVIDER="$ROOT/provider.json"
     menu="$HOME/.config/omarchy/extensions/omarchy-menu.jsonc"
-    slug=$(jq -r .slug "$ROOT/provider.json")
     cli="$HOME/.local/bin/$(jq -r .cli "$ROOT/provider.json")"
 
     python3 - "$ROOT/lib/derive-menu.py" <<'PYCODE' || exit 1
 import runpy, sys
 module = runpy.run_path(sys.argv[1])
-base = module["omarchy_menu"]()
-present = [key for key in module["UNLOCK_IDS"] if key in base]
-assert set(module["patches_for"](base)) == {*present, module["REMOVE"]}
-for key in present:
-    row = base[key]
-    menu = {key: row, module["REMOVE"]: base[module["REMOVE"]]}
-    patches = module["patches_for"](menu)
-    assert key in patches
-    derived = module["derive"](menu, key, patches)
-    assert "boot on" in derived["action"] and "boot off" in derived["action"]
-    bad = dict(row, action="unexpected command")
-    try:
-        module["derive"]({key: bad}, key, patches)
-    except LookupError:
-        pass
-    else:
-        raise AssertionError("changed upstream action must be rejected")
+row = module["omarchy_menu"]()[module["REMOVE"]]
+try:
+    module["derive"]({module["REMOVE"]: dict(row, action="unexpected command")}, module["REMOVE"])
+except LookupError:
+    pass
+else:
+    raise AssertionError("changed upstream action must be rejected")
 PYCODE
 
     "$ROOT/lib/derive-menu.py" >/dev/null || { echo "  FAIL: no derive into an empty HOME" >&2; exit 1; }
@@ -1124,28 +1075,6 @@ PY
     [[ $remove == "$want" ]] || { echo "  FAIL: remove.theme runs [$remove], want [$want]" >&2; exit 1; }
     bash -n -c "$remove" || { echo "  FAIL: remove.theme is not a command that bash can read" >&2; exit 1; }
 
-    if grep -q '"appearance\.unlock"' "$omarchy/default/omarchy/omarchy-menu.jsonc"; then
-      action=$(row_action appearance.unlock) ||
-        { echo "  FAIL: no Unlock row although Omarchy ships one" >&2; exit 1; }
-      printf '#!/bin/bash\necho "$CHOICE"\n' >"$tmp/fake/omarchy-plymouth-switcher"
-      printf '#!/bin/bash\nprintf "%%s" "$*" >"$OUT"\n' >"$tmp/fake/omarchy-launch-floating-terminal-with-presentation"
-      chmod +x "$tmp/fake"/*
-      expect() { # <choice> <the command that the terminal must run>
-        local got
-        CHOICE="$1" OUT="$tmp/out" PATH="$tmp/fake:$PATH" bash -c "$action"
-        got=$(cat "$tmp/out")
-        rm -f "$tmp/out"
-        [[ $got == "$2" ]] || { echo "  FAIL: $1 runs [$got], want [$2]" >&2; exit 1; }
-        bash -n -c "$got" || { echo "  FAIL: $1 hands the terminal a command that bash cannot read" >&2; exit 1; }
-      }
-      expect "$slug" "'$cli' boot on"
-      expect default "omarchy-plymouth-reset && '$cli' boot off"
-      expect tokyo-night "omarchy-plymouth-set-by-theme tokyo-night && '$cli' boot off"
-    else
-      ! row_action appearance.unlock >/dev/null 2>&1 ||
-        { echo "  FAIL: an Unlock row that Omarchy does not ship" >&2; exit 1; }
-    fi
-
     "$ROOT/lib/derive-menu.py" --remove >/dev/null
     cmp -s "$menu" "$omarchy/config/omarchy/extensions/omarchy-menu.jsonc" ||
       { echo "  FAIL: --remove did not give back Omarchy's template" >&2; exit 1; }
@@ -1153,27 +1082,25 @@ PY
 }
 
 # --- boot leftovers ---------------------------------------------------------
-# status and doctor name leftovers of the Matrix splash, doctor warns about
-# Omarchy's own splash folder permissions, and the post-update hook notifies.
-# Every branch runs the real functions from bin/omarchy-matrix with stubbed
-# primitives (no sudo, no writes outside a mktemp dir).
+# status and doctor name leftovers of the Matrix splash, and the post-update
+# hook notifies. Every branch runs the real functions from bin/omarchy-matrix
+# with stubbed primitives (no sudo, no writes outside a mktemp dir).
 
 check_boot_leftovers() {
   section "boot leftovers (status, doctor, post-update)"
-  local tmp out warn_out dir_val boot_line
+  local tmp out
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
   mkdir -p "$tmp/home"
   # The hook files of this machine are not part of any case.
   local -x OMARCHY_MATRIX_ETC_ROOT="$tmp"
 
-  # boot_leftovers branches: (boot_applied, early, matrix dir, still) -> leftovers?
+  # boot_leftovers branches: (boot_applied, early, matrix dir) -> leftovers?
   if HOME="$tmp/home" bash -c '
     source "$0" -h >/dev/null
     boot_applied() { return 1; }
     early_backlight_present() { return 1; }
     matrix_theme_dir_present() { return 1; }
-    omarchy_boot_is_ours() { return 1; }
     boot_leftovers
   ' "$ROOT/bin/omarchy-matrix"; then
     fail "boot_leftovers is true with nothing left behind"
@@ -1184,7 +1111,6 @@ check_boot_leftovers() {
     boot_applied() { return 1; }
     early_backlight_present() { return 0; }
     matrix_theme_dir_present() { return 1; }
-    omarchy_boot_is_ours() { return 1; }
     boot_leftovers
   ' "$ROOT/bin/omarchy-matrix"; then
     fail "boot_leftovers misses the early hook leftover"
@@ -1195,21 +1121,9 @@ check_boot_leftovers() {
     boot_applied() { return 1; }
     early_backlight_present() { return 1; }
     matrix_theme_dir_present() { return 0; }
-    omarchy_boot_is_ours() { return 1; }
     boot_leftovers
   ' "$ROOT/bin/omarchy-matrix"; then
     fail "boot_leftovers misses the theme dir leftover"
-  fi
-
-  if ! HOME="$tmp/home" bash -c '
-    source "$0" -h >/dev/null
-    boot_applied() { return 1; }
-    early_backlight_present() { return 1; }
-    matrix_theme_dir_present() { return 1; }
-    omarchy_boot_is_ours() { return 0; }
-    boot_leftovers
-  ' "$ROOT/bin/omarchy-matrix"; then
-    fail "boot_leftovers misses the still-splash leftover"
   fi
 
   if HOME="$tmp/home" bash -c '
@@ -1217,32 +1131,10 @@ check_boot_leftovers() {
     boot_applied() { return 0; }
     early_backlight_present() { return 0; }
     matrix_theme_dir_present() { return 0; }
-    omarchy_boot_is_ours() { return 0; }
     boot_leftovers
   ' "$ROOT/bin/omarchy-matrix"; then
     fail "boot_leftovers is true while the splash is applied"
   fi
-
-  # status boot row: still-splash leftover names the card and the remedy.
-  out=$(HOME="$tmp/home" bash -c '
-    source "$0" -h >/dev/null
-    pack_version() { echo ""; }
-    theme_removed() { return 1; }
-    pack_in_effect() { return 1; }
-    plugin_enabled() { return 1; }
-    lock_clone_id() { return 1; }
-    current_theme() { echo other; }
-    boot_applied() { return 1; }
-    early_backlight_present() { return 1; }
-    matrix_theme_dir_present() { return 1; }
-    omarchy_boot_is_ours() { return 0; }
-    cmd_status
-  ' "$ROOT/bin/omarchy-matrix" || true)
-  [[ $out == *"still splash"* ]] || fail "status does not name the still-splash leftover"
-  [[ $out == *"boot off"* ]] || fail "status leftover row names no boot off remedy"
-  [[ $out == *"Appearance"* ]] || fail "status leftover row does not use Appearance"
-  boot_line=$(printf "%s\n" "$out" | grep -i boot || true)
-  [[ $boot_line != *"Style"* ]] || fail "status leftover row still says Style"
 
   # status boot row: files leftover.
   out=$(HOME="$tmp/home" bash -c '
@@ -1256,7 +1148,6 @@ check_boot_leftovers() {
     boot_applied() { return 1; }
     early_backlight_present() { return 0; }
     matrix_theme_dir_present() { return 1; }
-    omarchy_boot_is_ours() { return 1; }
     cmd_status
   ' "$ROOT/bin/omarchy-matrix" || true)
   [[ $out == *"left behind"* ]] || fail "status does not name the files leftover"
@@ -1271,9 +1162,32 @@ check_boot_leftovers() {
     lock_clone_id() { return 1; }
     current_theme() { echo other; }
     boot_applied() { return 0; }
+    splash_overlay_installed() { return 0; }
+    splash_overlay_fits() { return 0; }
     cmd_status
   ' "$ROOT/bin/omarchy-matrix" || true)
   [[ $out == *"lines from the film"* ]] || fail "status applied row changed"
+
+  # On but not drawing: each reason is named.
+  local installed fits want
+  for installed in 1 0; do
+    fits=1 want="boot on"
+    if ((installed == 0)); then want="splash has changed"; fi
+    out=$(HOME="$tmp/home" INSTALLED=$installed FITS=$fits bash -c '
+      source "$0" -h >/dev/null
+      pack_version() { echo ""; }
+      theme_removed() { return 1; }
+      pack_in_effect() { return 1; }
+      plugin_enabled() { return 1; }
+      lock_clone_id() { return 1; }
+      current_theme() { echo other; }
+      boot_applied() { return 0; }
+      splash_overlay_installed() { return "$INSTALLED"; }
+      splash_overlay_fits() { return "$FITS"; }
+      cmd_status
+    ' "$ROOT/bin/omarchy-matrix" || true)
+    [[ $out == *"$want"* ]] || fail "status does not say why the boot screen is off ($want)"
+  done
   out=$(HOME="$tmp/home" bash -c '
     source "$0" -h >/dev/null
     pack_version() { echo ""; }
@@ -1285,71 +1199,9 @@ check_boot_leftovers() {
     boot_applied() { return 1; }
     early_backlight_present() { return 1; }
     matrix_theme_dir_present() { return 1; }
-    omarchy_boot_is_ours() { return 1; }
     cmd_status
   ' "$ROOT/bin/omarchy-matrix" || true)
   [[ $out == *"Omarchy's splash"* ]] || fail "status plain off row changed"
-
-  # The permission check takes its path from a variable tests can override.
-  dir_val=$(OMARCHY_MATRIX_OMARCHY_SPLASH_DIR="$tmp/custom" HOME="$tmp/home" bash -c '
-    source "$0" -h >/dev/null; printf "%s" "$OMARCHY_SPLASH_DIR"
-  ' "$ROOT/bin/omarchy-matrix" || true)
-  [[ $dir_val == "$tmp/custom" ]] || fail "OMARCHY_SPLASH_DIR ignores its test override"
-
-  # Bad permissions: owned by the user, or writable by group or others.
-  mkdir -p "$tmp/omarchy"
-  if ! HOME="$tmp/home" STUB_OWNER=user STUB_PERMS=755 bash -c '
-    source "$0" -h >/dev/null
-    stat() {
-      if [[ $2 == "%U" ]]; then printf "%s\n" "$STUB_OWNER"; else printf "%s\n" "$STUB_PERMS"; fi
-    }
-    omarchy_splash_permissions_bad "$1"
-  ' "$ROOT/bin/omarchy-matrix" "$tmp/omarchy"; then
-    fail "permission check misses a user-owned splash folder"
-  fi
-  if ! HOME="$tmp/home" STUB_OWNER=root STUB_PERMS=775 bash -c '
-    source "$0" -h >/dev/null
-    stat() {
-      if [[ $2 == "%U" ]]; then printf "%s\n" "$STUB_OWNER"; else printf "%s\n" "$STUB_PERMS"; fi
-    }
-    omarchy_splash_permissions_bad "$1"
-  ' "$ROOT/bin/omarchy-matrix" "$tmp/omarchy"; then
-    fail "permission check misses a group-writable splash folder"
-  fi
-  if HOME="$tmp/home" STUB_OWNER=root STUB_PERMS=755 bash -c '
-    source "$0" -h >/dev/null
-    stat() {
-      if [[ $2 == "%U" ]]; then printf "%s\n" "$STUB_OWNER"; else printf "%s\n" "$STUB_PERMS"; fi
-    }
-    omarchy_splash_permissions_bad "$1"
-  ' "$ROOT/bin/omarchy-matrix" "$tmp/omarchy"; then
-    fail "permission check flags a root-owned 755 splash folder"
-  fi
-  if HOME="$tmp/home" bash -c '
-    source "$0" -h >/dev/null
-    omarchy_splash_permissions_bad "$1"
-  ' "$ROOT/bin/omarchy-matrix" "$tmp/missing"; then
-    fail "permission check flags a missing splash folder"
-  fi
-
-  # doctor warning names the repair and changes no exit code path here.
-  warn_out=$(HOME="$tmp/home" STUB_OWNER=user STUB_PERMS=755 bash -c '
-    source "$0" -h >/dev/null
-    stat() {
-      if [[ $2 == "%U" ]]; then printf "%s\n" "$STUB_OWNER"; else printf "%s\n" "$STUB_PERMS"; fi
-    }
-    warn_omarchy_splash_permissions "$1" 2>&1
-  ' "$ROOT/bin/omarchy-matrix" "$tmp/omarchy" || true)
-  [[ $warn_out == *"sudo chown root:root"* ]] || fail "permission warning names no chown repair"
-  [[ $warn_out == *"sudo chmod 755"* ]] || fail "permission warning names no chmod repair"
-  warn_out=$(HOME="$tmp/home" STUB_OWNER=root STUB_PERMS=755 bash -c '
-    source "$0" -h >/dev/null
-    stat() {
-      if [[ $2 == "%U" ]]; then printf "%s\n" "$STUB_OWNER"; else printf "%s\n" "$STUB_PERMS"; fi
-    }
-    warn_omarchy_splash_permissions "$1" 2>&1
-  ' "$ROOT/bin/omarchy-matrix" "$tmp/omarchy" || true)
-  [[ -z $warn_out ]] || fail "permission warning fires on good permissions"
 
   # post-update notifies once with leftovers, stays quiet without.
   rm -f "$tmp/notify.log"
@@ -1358,11 +1210,10 @@ check_boot_leftovers() {
     cmd_doctor() { return 0; }
     boot_applied() { return 1; }
     pack_in_effect() { return 1; }
-    apply_unlock_menu() { return 0; }
+    apply_menu() { return 0; }
     lock_clone_enabled() { return 0; }
     forget_plugin_list() { return 0; }
     boot_leftovers() { return 0; }
-    omarchy_boot_is_ours() { return 1; }
     omarchy-notification-send() { printf "%s\n" "$*" >>"$NOTIFY_LOG"; return 0; }
     cmd_hook_post_update
   ' "$ROOT/bin/omarchy-matrix"
@@ -1375,7 +1226,7 @@ check_boot_leftovers() {
     cmd_doctor() { return 0; }
     boot_applied() { return 1; }
     pack_in_effect() { return 1; }
-    apply_unlock_menu() { return 0; }
+    apply_menu() { return 0; }
     lock_clone_enabled() { return 0; }
     forget_plugin_list() { return 0; }
     boot_leftovers() { return 1; }

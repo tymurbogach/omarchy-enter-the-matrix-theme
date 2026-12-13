@@ -1,32 +1,19 @@
 #!/usr/bin/env python3
-"""Derive two rows of Omarchy's menu from the rows Omarchy ships.
+"""Derive one row of Omarchy's menu from the row Omarchy ships.
 
-Omarchy runs no hook after either row, so the pack cannot follow them in any
-other way:
-
-- Appearance > Unlock runs `omarchy-plymouth-set-by-theme <theme>`, which installs
-  colours and one still image. The card of this theme could only give the
-  still splash, never the animation.
-- Remove > Theme runs `omarchy-theme-remove`, which deletes the theme's folder
-  and nothing else. The pack stayed installed, with no theme to serve.
+Omarchy runs no hook after Remove > Theme. It runs `omarchy-theme-remove`,
+which deletes the theme's folder and nothing else, so the pack stayed
+installed with no theme to serve.
 
 Omarchy's menu lets the user's extension file replace a row by its id
-(mergeMenuSources, MenuModel.js). This writes the replacement rows there, in
-one marked block:
+(mergeMenuSources, MenuModel.js). This writes the replacement row there, in one
+marked block. Omarchy's own command runs first, unchanged. Then
+`<cli> hook theme-remove` checks whether this theme's folder is gone. If it
+is, the pack stands down and opens Omarchy's terminal with the full uninstall.
 
-- In Unlock, the card of this theme runs `<cli> boot on`, which installs the
-  animation. Every other choice runs Omarchy's own command, then
-  `<cli> boot off`, which takes the animation away if it is there. Both run in
-  the one terminal that Omarchy opens, so sudo asks once.
-- In Remove > Theme, Omarchy's own command runs first, unchanged. Then
-  `<cli> hook theme-remove` checks whether this theme's folder is gone. If it
-  is, the pack stands down and opens Omarchy's terminal with the full
-  uninstall.
-
-The rows are derived from $OMARCHY_PATH's menu on every run, never frozen, and
-each anchor must occur exactly once. A row whose anchors no longer fit is left
-to Omarchy: this says so and exits 1. A row that the user replaced in their
-own file is left to the user.
+The row is derived from $OMARCHY_PATH's menu on every run, never frozen. A row
+that no longer reads as expected is left to Omarchy: this says so and exits 1.
+A row that the user replaced in their own file is left to the user.
 
   derive-menu.py            write or refresh the block
   derive-menu.py --remove   take the block out
@@ -55,14 +42,8 @@ CLI = HOME / ".local/bin" / PROVIDER["cli"]
 BEGIN = f"// >>> {SLUG}: rows of Omarchy's menu, managed by {PROVIDER['cli']}. Do not edit."
 END = f"// <<< {SLUG}"
 
-UNLOCK_IDS = ("appearance.unlock",)
 REMOVE = "remove.theme"
 
-# Appearance > Unlock: the three places that the patch goes, as Omarchy writes them
-# today. Each one must occur exactly once in the row's action.
-RESET = "omarchy-launch-floating-terminal-with-presentation omarchy-plymouth-reset;"
-BY_THEME = 'omarchy-plymouth-set-by-theme $(printf %q "$unlock")"'
-ANY_THEME = "elif [[ -n $unlock ]]; then"
 # Remove > Theme: Omarchy's whole action. It runs first, and unchanged.
 REMOVE_THEME = "omarchy-theme-remove"
 
@@ -90,25 +71,6 @@ def parse(raw):
     return value
 
 
-def patch_unlock(action):
-    for anchor in (RESET, BY_THEME, ANY_THEME):
-        found = action.count(anchor)
-        if found != 1:
-            raise LookupError(
-                f"expected `{anchor}` once in Omarchy's unlock action, found it "
-                f"{found} times. Appearance > Unlock is Omarchy's own again: its {SLUG} "
-                f"card gives the still splash, and `{PROVIDER['cli']} boot on` still "
-                f"animates it")
-    off = f"'{CLI}' boot off"
-    on = f"omarchy-launch-floating-terminal-with-presentation \"'{CLI}' boot on\""
-    action = action.replace(
-        RESET,
-        f'omarchy-launch-floating-terminal-with-presentation "omarchy-plymouth-reset && {off}";')
-    action = action.replace(
-        BY_THEME, f'omarchy-plymouth-set-by-theme $(printf %q "$unlock") && {off}"')
-    return action.replace(ANY_THEME, f"elif [[ $unlock == {SLUG} ]]; then {on}; {ANY_THEME}")
-
-
 def patch_remove(action):
     if action.strip() != REMOVE_THEME:
         raise LookupError(
@@ -118,11 +80,7 @@ def patch_remove(action):
     return f"{REMOVE_THEME}; [[ ! -x '{CLI}' ]] || '{CLI}' hook theme-remove"
 
 
-def patches_for(menu):
-    # Omarchy 4.5 has the appearance.unlock row. Omarchy 4.6 removed it with the
-    # Plymouth boot prompt, so its absence is expected and not a failure.
-    unlock = {row_id: patch_unlock for row_id in UNLOCK_IDS if row_id in menu}
-    return {**unlock, REMOVE: patch_remove}
+PATCHES = {REMOVE: patch_remove}
 
 
 def omarchy_menu():
@@ -132,7 +90,7 @@ def omarchy_menu():
         die(f"cannot read Omarchy's menu at {DEFAULT_MENU}: {failure}")
 
 
-def derive(menu, row_id, patches):
+def derive(menu, row_id):
     """The replacement for one row. LookupError when Omarchy's row no longer fits."""
     row = menu.get(row_id)
     if not isinstance(row, dict) or not isinstance(row.get("action"), str):
@@ -140,7 +98,7 @@ def derive(menu, row_id, patches):
     # icon and label come along: normalizeItem (MenuModel.js) fills in every
     # key before the merge, so a row without them would blank Omarchy's.
     entry = {key: row[key] for key in ("icon", "label", "aliases") if key in row}
-    entry["action"] = patches[row_id](row["action"])
+    entry["action"] = PATCHES[row_id](row["action"])
     return entry
 
 
@@ -218,14 +176,13 @@ def main():
 
     menu = omarchy_menu()
     entries, failures = {}, []
-    patches = patches_for(menu)
-    for row_id in patches:
+    for row_id in PATCHES:
         if row_id in before:
             print(f"derive-menu: {USER_MENU} already replaces {row_id} with a row of "
                   f"your own. Leaving it alone.", file=sys.stderr)
             continue
         try:
-            entries[row_id] = derive(menu, row_id, patches)
+            entries[row_id] = derive(menu, row_id)
         except LookupError as failure:
             failures.append(str(failure))
 

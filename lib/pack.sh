@@ -181,15 +181,14 @@ remember_previous_theme() {
   mkdir -p "$SHARE_DIR" && printf '%s\n' "$1" >"$PREVIOUS_THEME_FILE"
 }
 
-# 2.0 needs Omarchy 4.5: the lock deriver patches BackgroundMedia and the menu
-# deriver writes appearance.unlock. An older Omarchy never runs either deriver:
-# install.sh and the CLI refuse before they get that far.
+# The boot screen draws over Omarchy's own splash, which arrived in 4.6. An
+# older Omarchy never runs a deriver: install.sh and the CLI refuse first.
 pack_version_ok() {
   local version major minor
   version=$(omarchy version 2>/dev/null || echo "")
   [[ $version =~ ^([0-9]+)\.([0-9]+) ]] || return 1
   major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]}
-  ((10#$major > 4 || (10#$major == 4 && 10#$minor >= 5)))
+  ((10#$major > 4 || (10#$major == 4 && 10#$minor >= 6)))
 }
 
 # --- shared state readers ---------------------------------------------------
@@ -223,14 +222,9 @@ EARLY_HOOK="$ETC_ROOT/etc/initcpio/hooks/omarchy-matrix-backlight"
 EARLY_INSTALL="$ETC_ROOT/etc/initcpio/install/omarchy-matrix-backlight"
 EARLY_CONFIG="$ETC_ROOT/etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf"
 
-# The boot screen over Omarchy's splash (4.6 and newer).
+# The boot screen over Omarchy's splash.
 SPLASH_HOOK="$ETC_ROOT/etc/initcpio/install/omarchy-matrix-splash"
 SPLASH_CONFIG="$ETC_ROOT/etc/mkinitcpio.conf.d/99-omarchy-matrix-splash.conf"
-
-# Whether this Omarchy draws the boot screen itself. Before 4.6, Plymouth does.
-omarchy_has_splash() {
-  [[ -e $ETC_ROOT/etc/initcpio/install/omarchy-splash ]]
-}
 
 splash_overlay_installed() {
   [[ -e $SPLASH_HOOK && -e $SPLASH_CONFIG ]]
@@ -251,17 +245,6 @@ splash_overlay_fits() { # <pack root>
   ) || fits=1
   rm -rf "$work"
   return $fits
-}
-
-# Puts Omarchy's Plymouth theme back where ours is the default. 4.6 has no
-# command for it and does not need a rebuild of its own: callers rebuild.
-# Returns 2 when a rebuild already happened.
-restore_plymouth_default() {
-  if command -v omarchy-plymouth-reset >/dev/null 2>&1; then
-    omarchy-plymouth-reset || return 1
-    return 2
-  fi
-  sudo plymouth-set-default-theme omarchy
 }
 
 # Whether any file of the early backlight layer is still in /etc.

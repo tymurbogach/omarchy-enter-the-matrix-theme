@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the Enter the Matrix pack on top of the theme: the rain plugin, the
 # CLI and the hooks. After that, Omarchy's own menus decide: Appearance > Background
-# for the desktop rain, Appearance > Unlock for the boot splash.
+# for the desktop rain, `boot on` for the boot screen.
 #
 #   ./install.sh            asks once, on a first install, when there is a terminal
 #   ./install.sh --sync     copies the files and nothing else
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-TESTED_ON="4.5.0"
+TESTED_ON="4.6.1"
 
 # --sync copies the files and stops: no question, no doctor, no boot splash.
 # It is what `omarchy-matrix doctor` calls when it notices the theme directory
@@ -40,10 +40,10 @@ PROVIDER="$HERE/provider.json"
 pack_load_provider "$PROVIDER" || exit 1
 pack_set_paths
 
-# 2.0 needs Omarchy 4.5, and it migrates nothing from 1.x: refuse before
+# 2.1 needs Omarchy 4.6, and it migrates nothing from 1.x: refuse before
 # writing anything.
 version=$(omarchy version 2>/dev/null || echo unknown)
-pack_version_ok || { echo "this pack needs Omarchy 4.5 or newer (this is $version). Update Omarchy first." >&2; exit 1; }
+pack_version_ok || { echo "this pack needs Omarchy 4.6 or newer (this is $version). Update Omarchy first." >&2; exit 1; }
 if legacy_install_present; then
   echo "Desinstala 1.x primero: $CLI uninstall, después instala 2.0" >&2
   exit 1
@@ -267,7 +267,7 @@ ln -sfn "$SHARE_DIR/bin/$CLI" "$BIN_DIR/$CLI"
 # --- the hooks --------------------------------------------------------------
 # theme-set: brings the pack up when you pick this theme, stands it down when
 # you pick anything else.
-# post-update: derives the lock, the boot splash and the Unlock row again from
+# post-update: derives the lock, the boot splash and the menu row again from
 # the freshly updated sources.
 #
 # Generated four-line wrappers calling back into the CLI, installed with
@@ -322,10 +322,10 @@ else
 fi
 echo
 ((in_effect)) || echo "  It comes on with the theme: Appearance › Theme › $DISPLAY_NAME."
-((!boot_skipped)) || echo "  No boot splash yet. Pick it in Appearance › Unlock, on the $DISPLAY_NAME card."
+((!boot_skipped)) || echo "  No boot splash yet. Turn it on with: $CLI boot on"
 ((!problems)) || echo "  Something did not come up. See what: $CLI status"
 cat <<EOF
   ${DIM}Desktop rain${OFF}   Appearance › Background, the rain
-  ${DIM}Boot splash${OFF}    Appearance › Unlock, the $DISPLAY_NAME card
+  ${DIM}Boot splash${OFF}    $CLI boot on, or boot off
   ${DIM}Remove${OFF}         $CLI uninstall
 EOF

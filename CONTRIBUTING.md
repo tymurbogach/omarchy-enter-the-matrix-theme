@@ -71,14 +71,15 @@ The two derived pieces are the two that can lock a user out.
   enabled. Test with `omarchy-shell lock preview`, never with a real lock.
 - Boot: on an encrypted disk, Plymouth also asks for the passphrase. The patch
   touches no password callback, and the theme installs beside Omarchy's theme.
-  The two escape hatches are `omarchy plymouth reset`, and `plymouth.enable=0`
-  on the kernel line in the boot loader.
+  The escape hatches are Escape (the console prompt), `omarchy-matrix boot off`,
+  and `plymouth.enable=0` on the kernel line in the boot loader.
 
 ### 5. Omarchy decides. Everything is a layer. Off must mean gone
 
 - The pack has no switches. Each piece follows a choice that Omarchy already
   offers: Appearance › Background for the desktop, the idle service for the
-  screensaver, the theme for the lock, Appearance › Unlock for the boot splash.
+  screensaver, the theme for the lock. Omarchy offers no choice of boot screen,
+  so that one is `boot on|off`.
   Up to 1.2.x each piece also had a switch of its own. Two answers to one
   question could disagree, and the user had to learn both.
 - Another theme stands everything down: nothing rains, and no plugin of the
@@ -319,18 +320,6 @@ sets the border colours but not the thickness or the rounding.
 `icon: value.icon || ""` and `label: value.label || id`. A row that carries
 only `action` replaces the good icon and label with blanks. The comment in the
 extensions file says otherwise, and it is wrong.
-
-**No hook runs after Appearance › Unlock, so the pack replaces the row.** The Unlock
-row runs `omarchy-plymouth-set-by-theme`, which installs colours and one still
-image. No Plymouth command of Omarchy's calls `omarchy-hook`.
-
-`lib/derive-menu.py` builds a replacement from Omarchy's own row. The Matrix
-card runs `omarchy-matrix boot on`. Every other choice runs Omarchy's command
-and then `boot off`, in the same terminal, so `sudo` asks once.
-
-Three anchors in Omarchy's action must each occur exactly once. If one does
-not, the deriver takes its block out, Omarchy's own row comes back, and the
-`post-update` hook sends a notification.
 
 Omarchy loads exactly one extension file, so the replacement is a marked block
 in the user's file. Three rules keep that file readable:
@@ -751,28 +740,7 @@ file both read `shutdown` under `--mode=shutdown`.
 `tools/preview-plymouth.sh --mode NAME` exists for this. It photographs the
 exit splashes without a shutdown.
 
-**`omarchy plymouth current` sees only Omarchy's own splash.** It identifies a
-theme by a comparison of `logo.png` inside Omarchy's own folder, and our
-animated theme installs separately. Use `plymouth-set-default-theme` with no
-arguments.
-
-So Appearance › Unlock does not mark the Matrix card while the animation boots. The
-pack could: run Omarchy's `plymouth set by theme` first, then the animation.
-That was tried. It cost a second rebuild of the initramfs and a second screen
-of build log, for a highlight in a menu.
-
-**Omarchy's Plymouth publisher refuses a theme folder that root does not own.**
-`omarchy-plymouth-set` checks every folder on the path: owner root, and not
-writable by group or others. On this machine, `/usr/share/plymouth/themes/omarchy`
-was owned by the user with mode 700, from the day Omarchy was installed.
-
-Every Appearance › Unlock choice then failed, with the pack and without it. The
-floating terminal still printed "Done!", because it prints that whatever the
-command returned. The pack's step after it never ran, so nothing else said so.
-
-The repair is `sudo chown root:root` and `sudo chmod 755` on that folder. To
-see the refusal, read the terminal above "Done!", or run
-`omarchy plymouth set by theme <theme>` from a terminal of your own.
+Use `plymouth-set-default-theme` with no arguments to read the theme that is on.
 
 ## Before you ship: the clean-room test
 
@@ -813,9 +781,7 @@ release.
    - the theme directory;
    - the flag `~/.local/state/omarchy/toggles/screensaver-off`, unless you set
      it yourself. The pack set it up to 1.2.0;
-   - the `enter-the-matrix` block in `~/.config/omarchy/extensions/omarchy-menu.jsonc`;
-   - Omarchy's own splash set to this theme: `omarchy plymouth current` must
-     not print `enter-the-matrix`.
+   - the `enter-the-matrix` block in `~/.config/omarchy/extensions/omarchy-menu.jsonc`.
 
    The repo had the name `omarchy-matrix` until 2026-08-31. A machine with an
    older install also has `~/.config/omarchy/matrix.json`,
@@ -843,11 +809,11 @@ release.
      0 %, part way and full. No scenario alone reaches the dots or the track:
      see the trap about the doctored stage. The two exit splashes are
      `--mode shutdown` and `--mode reboot`, and they need no reboot either.
-   - Appearance › Unlock: pick the Matrix card. Omarchy's terminal must ask for the
-     password once, rebuild the initramfs once, and look like any other card.
-     Then `plymouth-set-default-theme` prints `omarchy-matrix`. Pick another
-     card: it then prints `omarchy`, `omarchy plymouth current` names that
-     card, and `/usr/share/plymouth/themes/omarchy-matrix/` is gone.
+   - Boot screen: run `omarchy-matrix boot on`. It asks for the password once and
+     rebuilds the initramfs once. Then `plymouth-set-default-theme` prints
+     `omarchy-matrix`. Test the screen from the built image (see "The boot
+     screen"). Then `boot off`: it prints `omarchy`, and
+     `/usr/share/plymouth/themes/omarchy-matrix/` is gone.
 
    Every non-visual check once passed while the machine locked to Omarchy's
    blurred wallpaper. Only the picture showed the fault.
@@ -857,7 +823,7 @@ release.
      lock and the screensaver still rain. Then pick the rain again.
    - `omarchy toggle screensaver`: no screensaver opens, so no rain either,
      and `status` says why. Toggle it back.
-   - Appearance › Unlock: see phase 3.
+   - `boot off` and `boot on`: see phase 3.
 5. **Switch to another theme and back.**
    - Away: nothing rains, nothing has a tick, and Omarchy's own lock and
      screensaver answer again. Nothing of Omarchy's stays disabled, and no

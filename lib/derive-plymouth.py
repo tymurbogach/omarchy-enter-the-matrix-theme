@@ -1843,7 +1843,7 @@ def stage(target, colours, theme_dir):
             shutil.copy2(f, target / f.name)
     shutil.copy2(logo, target / "logo.png")
 
-    # The same asset re-tinting omarchy-plymouth-set does. Nothing we draw uses
+    # The same asset re-tinting that Omarchy's own theming does. Nothing we draw uses
     # these, but Omarchy's script still loads them, and if our override ever
     # failed to take, its dialog should at least come up in the right colour.
     for asset in ("bullet.png", "entry.png", "lock.png", "progress_bar.png"):
@@ -1998,8 +1998,7 @@ def main():
         font, face, early_backlight = stage(staging, colours, theme_dir)
 
         if stage_only:
-            # What a designer wants to know. Somebody who picks a card in
-            # Appearance > Unlock does not, so an install prints none of it.
+            # What a designer wants to know. Somebody who installs does not.
             for mode in MODE_LINES:
                 steps, gate = storyboard(mode)
                 seconds = sum(frames for _, _, frames in steps) / FPS
@@ -2068,9 +2067,7 @@ def main():
             install_splash_overlay()
             subprocess.run(["sudo", "plymouth-set-default-theme", THEME], check=True)
 
-            # The same rebuild, with the same log, as Omarchy's own
-            # omarchy-plymouth-set: picking this card in Appearance > Unlock looks
-            # the same as picking any other.
+            # The same rebuild, with the same log, as Omarchy's own.
             print("  Rebuilding the initramfs…", flush=True)
             if shutil.which("limine-mkinitcpio"):
                 subprocess.run(["sudo", "limine-mkinitcpio"], check=True)

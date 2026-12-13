@@ -79,7 +79,7 @@ done
 echo "· removing the rain plugin"
 remove_plugin "$PLUGIN_ID"
 
-# Appearance > Unlock and Remove > Theme go back to Omarchy's own rows
+# Remove > Theme goes back to Omarchy's own row
 # (lib/derive-menu.py ships with the pack, beside this script).
 echo "· handing Omarchy's menu rows back"
 OMARCHY_MATRIX_PROVIDER="$PROVIDER" "$HERE/lib/derive-menu.py" --remove >/dev/null ||
@@ -111,30 +111,18 @@ fi
 
 current_plymouth=$(current_plymouth_theme)
 
-# Two separate questions, and they used to be conflated. Handing the splash back
-# is only needed when OURS is the live one. Deleting the folder is needed
-# whenever the folder exists -- and it exists after any `boot off`, which is
-# precisely the case the old `if` skipped, leaving the theme on disk forever.
-#
-# Omarchy's own still splash can carry this theme too: Appearance > Unlock installs
-# it whenever the pack's row is not in charge. With the theme about to go, that
-# goes as well. --keep-theme keeps it, like the theme.
-omarchy_plymouth=$(omarchy-plymouth-current 2>/dev/null) || omarchy_plymouth=""
-boot_reset=0
-if [[ ${current_plymouth:-} == "$PLYMOUTH_THEME" ]] ||
-  { ((!KEEP_THEME)) && [[ $omarchy_plymouth == "$SLUG" ]]; }; then
-  echo "· handing the boot splash back (needs your password, rebuilds the initramfs)"
-  restored=0
-  restore_plymouth_default || restored=$?
-  case $restored in
-  0) boot_files_removed=1 ;;
-  2) boot_reset=1 ;;
-  *) echo "  skipped — undo it later with: sudo plymouth-set-default-theme omarchy" >&2 ;;
-  esac
+# Only ours is taken back: another Plymouth theme somebody picked stays.
+if [[ ${current_plymouth:-} == "$PLYMOUTH_THEME" ]]; then
+  echo "· handing the shutdown splash back (needs your password)"
+  if sudo plymouth-set-default-theme omarchy; then
+    boot_files_removed=1
+  else
+    echo "  skipped — undo it later with: sudo plymouth-set-default-theme omarchy" >&2
+  fi
 fi
 
-if ((boot_files_removed && !boot_reset)); then
-  echo "· rebuilding the initramfs without the Matrix boot hooks"
+if ((boot_files_removed)); then
+  echo "· rebuilding the initramfs without the Matrix boot screens"
   initramfs_rebuild || {
     if command -v limine-mkinitcpio >/dev/null 2>&1; then
       echo "  skipped — rebuild later with: sudo limine-mkinitcpio" >&2
@@ -266,7 +254,7 @@ echo "· removing the theme"
 rm -rf "$THEME_DIR"
 # Omarchy remembers a background per theme, and a hook of the user's may read it.
 rm -f "$HOME/.local/state/omarchy/backgrounds/$SLUG"
-# The card that Appearance > Unlock drew for this theme. Omarchy keeps it in a cache
+# The card that Omarchy 4.5 drew for this theme in its Unlock picker. Omarchy keeps it in a cache
 # and draws it again for any theme that is still installed.
 rm -f "$HOME/.cache/omarchy/unlock-selector/previews/$SLUG.png"
 # The rain's link in the folder for the user's own backgrounds. Only the link:
