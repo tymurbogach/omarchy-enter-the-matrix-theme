@@ -236,7 +236,7 @@ scene_typing() {
 }
 
 probe() { # <name> <statements run on every frame>
-  cp -r "$HOME/.cache/$CLI/plymouth" "$WORK/$1"
+  cp -R "$HOME/.cache/$CLI/plymouth" "$WORK/$1"
   cat >>"$WORK/$1/$PLYMOUTH_THEME.script" <<EOF
 
 # --- showcase probe, appended by $SELF to a copy of the stage ---

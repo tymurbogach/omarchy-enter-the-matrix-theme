@@ -296,7 +296,7 @@ check_repo_hygiene() {
   grep -qx "AGENTS.md" <<<"$tracked" && fail "AGENTS.md is tracked"
   grep -qx "CLAUDE.md" <<<"$tracked" && fail "CLAUDE.md is tracked"
   grep -q "^\.claude/" <<<"$tracked" && fail ".claude/ is tracked"
-  git -C "$ROOT" ls-files -s | grep -q "^120000" && fail "a symlink is tracked"
+  grep -q "^120000" <<<"$(git -C "$ROOT" ls-files -s)" && fail "a symlink is tracked"
   # And none hiding untracked in the tree either (outside ignored paths).
   local f links
   links=$(git -C "$ROOT" status --porcelain --ignored=no | awk '$1 == "??" {print $2}')

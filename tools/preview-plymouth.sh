@@ -251,7 +251,7 @@ fi
 # on every one of them and exits non-zero. Previewing what is actually on the
 # machine is the whole point right before a reboot, so it must not be the case
 # that breaks.
-cp -r --no-preserve=mode,ownership "$STAGE" "/run/plymouth/themes/$THEME"
+cp -R --no-preserve=mode,ownership "$STAGE" "/run/plymouth/themes/$THEME"
 chmod -R u+w "/run/plymouth/themes/$THEME"
 sed -i -e "s|^ImageDir=.*|ImageDir=/run/plymouth/themes/$THEME|" \
   -e "s|^ScriptFile=.*|ScriptFile=/run/plymouth/themes/$THEME/$THEME.script|" \
