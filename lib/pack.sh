@@ -223,6 +223,47 @@ EARLY_HOOK="$ETC_ROOT/etc/initcpio/hooks/omarchy-matrix-backlight"
 EARLY_INSTALL="$ETC_ROOT/etc/initcpio/install/omarchy-matrix-backlight"
 EARLY_CONFIG="$ETC_ROOT/etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf"
 
+# The boot screen over Omarchy's splash (4.6 and newer).
+SPLASH_HOOK="$ETC_ROOT/etc/initcpio/install/omarchy-matrix-splash"
+SPLASH_CONFIG="$ETC_ROOT/etc/mkinitcpio.conf.d/99-omarchy-matrix-splash.conf"
+
+# Whether this Omarchy draws the boot screen itself. Before 4.6, Plymouth does.
+omarchy_has_splash() {
+  [[ -e $ETC_ROOT/etc/initcpio/install/omarchy-splash ]]
+}
+
+splash_overlay_installed() {
+  [[ -e $SPLASH_HOOK && -e $SPLASH_CONFIG ]]
+}
+
+splash_overlay_present() {
+  [[ -e $SPLASH_HOOK || -e $SPLASH_CONFIG ]]
+}
+
+# Whether the hook can still draw over the splash that Omarchy ships now. Asks
+# the hook itself, so there is one definition of "fits".
+splash_overlay_fits() { # <pack root>
+  local ui="${OMARCHY_PATH:-/usr/share/omarchy}/default/splash/ui" work fits=0
+  work=$(mktemp -d) || return 1
+  (
+    # shellcheck source=../initcpio/install/omarchy-matrix-splash
+    . "$1/initcpio/install/omarchy-matrix-splash" && matrix_splash_patch "$ui" "$work"
+  ) || fits=1
+  rm -rf "$work"
+  return $fits
+}
+
+# Puts Omarchy's Plymouth theme back where ours is the default. 4.6 has no
+# command for it and does not need a rebuild of its own: callers rebuild.
+# Returns 2 when a rebuild already happened.
+restore_plymouth_default() {
+  if command -v omarchy-plymouth-reset >/dev/null 2>&1; then
+    omarchy-plymouth-reset || return 1
+    return 2
+  fi
+  sudo plymouth-set-default-theme omarchy
+}
+
 # Whether any file of the early backlight layer is still in /etc.
 early_backlight_present() {
   [[ -e $EARLY_HOOK || -e $EARLY_INSTALL || -e $EARLY_CONFIG ]]

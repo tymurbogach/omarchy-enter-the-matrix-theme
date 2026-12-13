@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Draws Enter the Matrix over Omarchy's boot splash (Omarchy 4.6 and newer).
+# It runs after omarchy-splash, which has just copied its screen into the
+# image, and it edits that copy. Omarchy's files on disk never change.
+#
+# The result is the disk's password prompt, so any doubt means Omarchy's own
+# screen: this hook warns and returns 0, and the image always builds.
+#
+# Every file it reads is root-owned. Never point it at a user-writable path.
+
+_matrix_ui=/usr/lib/omarchy-splash/ui
+# The two places it edits. Each must be there exactly once.
+_matrix_settle='  function settle() {'
+_matrix_keys='  // Keys arrive through an invisible TextInput'
+# What MatrixSplash.qml reads from Omarchy's shell. A renamed property would
+# leave a screen that looks right and answers wrong.
+_matrix_reads=('property string phase:' 'property real progress:' 'property string message:'
+  'readonly property Password password:' 'readonly property Layouts layouts:')
+
+# Writes the patched shell.qml and Splash.qml of $1 into $2, or fails and
+# writes neither.
+matrix_splash_patch() { # <ui dir> <output dir>
+    local shell splash line
+    [[ -f $1/shell.qml && -f $1/Splash.qml ]] || return 1
+    [[ $(grep -cFx -- "$_matrix_settle" "$1/shell.qml") == 1 ]] || return 1
+    [[ $(grep -cF -- "$_matrix_keys" "$1/Splash.qml") == 1 ]] || return 1
+    for line in "${_matrix_reads[@]}"; do
+        grep -qF -- "$line" "$1/shell.qml" || return 1
+    done
+    shell=$(<"$1/shell.qml")
+    splash=$(<"$1/Splash.qml")
+    # The new text goes into variables first: a brace written inside the
+    # substitution itself would end it early and cut the QML short.
+    # A successful unlock is only visible inside shell.qml: count it.
+    local settle="  property int matrixGranted: 0
+
+$_matrix_settle
+    matrixGranted++"
+    # A Loader, so that an error in the overlay leaves Omarchy's screen.
+    local keys="  Loader {
+    anchors.fill: parent
+    Component.onCompleted: setSource(\"MatrixSplash.qml\", { shell: window.shell })
+  }
+
+$_matrix_keys"
+    printf '%s\n' "${shell/"$_matrix_settle"/"$settle"}" >"$2/shell.qml" || return 1
+    printf '%s\n' "${splash/"$_matrix_keys"/"$keys"}" >"$2/Splash.qml"
+}
+
+build() {
+    local assets=${OMARCHY_MATRIX_SPLASH_ASSETS:-/usr/share/plymouth/themes/omarchy-matrix}
+    local ui=$BUILDROOT$_matrix_ui asset work
+    local files=(MatrixSplash.qml Story.js box-key.png box-bar.png box-granted.png
+        box-denied.png keydots.png bar.png digits.png crt-vignette.png)
+
+    if [[ ! -f $ui/shell.qml ]]; then
+        warning "omarchy-matrix-splash: Omarchy's splash is not in this image; keeping the image as it is"
+        return 0
+    fi
+    for asset in "$assets"/line-boot-*.png "$assets"/lineglow-boot-*.png; do
+        files+=("${asset##*/}")
+    done
+    for asset in "${files[@]}"; do
+        if [[ ! -f $assets/$asset ]]; then
+            warning "omarchy-matrix-splash: $assets/$asset is missing; keeping Omarchy's screen"
+            return 0
+        fi
+    done
+    work=$(mktemp -d) || return 0
+    if ! matrix_splash_patch "$ui" "$work"; then
+        warning "omarchy-matrix-splash: Omarchy's splash has changed; keeping Omarchy's screen"
+        rm -rf "$work"
+        return 0
+    fi
+
+    for asset in "${files[@]}"; do
+        case $asset in
+            MatrixSplash.qml) add_file "$assets/$asset" "$_matrix_ui/$asset" 644 ;;
+            *) add_file "$assets/$asset" "$_matrix_ui/mx/$asset" 644 ;;
+        esac
+    done
+    add_file "$work/shell.qml" "$_matrix_ui/shell.qml" 644
+    # Last: this one switches the overlay on.
+    add_file "$work/Splash.qml" "$_matrix_ui/Splash.qml" 644
+    rm -rf "$work"
+}
+
+help() {
+    cat <<HELPEOF
+Draw the Enter the Matrix boot screen over Omarchy's splash. It must come after
+omarchy-splash in HOOKS.
+HELPEOF
+}

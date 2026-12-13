@@ -471,7 +471,22 @@ Put such a test in a script file, or bracket the pattern as `Service.qml` does.
 `matrix.frag.qsb` was built with `--glsl 300es,330 --hlsl 50 --msl 12`. Other
 targets silently produce a different set of shader variants.
 
-### The boot splash
+### The boot screen (Omarchy 4.6 and newer)
+
+Omarchy draws it with Quickshell inside the initramfs, on Qt Quick's software
+renderer. `initcpio/install/omarchy-matrix-splash` edits the copy in the image
+and adds `initcpio/splash/MatrixSplash.qml`.
+
+- A successful build proves nothing about the QML. A replacement that once cut
+  a brace built fine and left no screen at all. `check_splash_overlay` asserts
+  the exact added lines.
+- Test the screen that an image carries: build one with `mkinitcpio -g`, extract
+  it with `lsinitcpio -x`, and run its `ui/` in a headless sway with only the
+  image's Qt modules.
+- The image has no fontconfig. Load a font by file, never by family name.
+- The overlay only draws. Keys and clicks stay Omarchy's.
+
+### The Plymouth splash (shutdown, reboot, and boot before 4.6)
 
 **Plymouth draws at the native resolution of the screen, not at the logical
 one.** A point size chosen for 1080p is tiny on a 3072 px screen.

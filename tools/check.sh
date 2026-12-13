@@ -314,12 +314,17 @@ check_early_backlight() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
   hook="$ROOT/initcpio/hooks/omarchy-matrix-backlight"
-  order=$(bash -c 'HOOKS=(base udev plymouth keyboard); source "$1"; printf "%s " "${HOOKS[@]}"' \
-    bash "$ROOT/initcpio/99-omarchy-matrix-backlight.conf")
-  [[ $order == 'base udev omarchy-matrix-backlight plymouth keyboard ' ]] || {
-    fail "the early backlight hook is not immediately before Plymouth: [$order]"
-    return 0
-  }
+  mkdir -p "$tmp/etc/initcpio/install"
+  touch "$tmp/etc/initcpio/install/omarchy-matrix-backlight"
+  local splash
+  for splash in plymouth omarchy-splash; do
+    order=$(OMARCHY_MATRIX_ETC_ROOT="$tmp" bash -c 'HOOKS=(base udev "$2" keyboard); source "$1"; printf "%s " "${HOOKS[@]}"' \
+      bash "$ROOT/initcpio/99-omarchy-matrix-backlight.conf" "$splash")
+    [[ $order == "base udev omarchy-matrix-backlight $splash keyboard " ]] || {
+      fail "the early backlight hook is not immediately before $splash: [$order]"
+      return 0
+    }
+  done
   mkdir -p "$tmp/backlight/intel_backlight"
   printf '100\n' >"$tmp/backlight/intel_backlight/max_brightness"
   printf '1\n' >"$tmp/backlight/intel_backlight/brightness"
@@ -340,6 +345,122 @@ check_early_backlight() {
     sh -c '. "$1"; run_hook' sh "$hook" || fail "the malformed hook fixture failed"
   [[ $(<"$tmp/backlight/intel_backlight/brightness") == 1 ]] ||
     fail "the early backlight hook accepts an unsafe device name"
+}
+
+# --- the boot screen over Omarchy's splash ------------------------------------
+# The hook edits the screen that asks for the disk's password. Runs the real
+# build() with mkinitcpio's helpers stubbed, against this machine's Omarchy
+# splash when there is one, and against a fixture that has the same two places.
+
+check_splash_overlay() {
+  section "boot screen over Omarchy's splash"
+  local tmp hook conf order ui assets name source
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' RETURN
+  hook="$ROOT/initcpio/install/omarchy-matrix-splash"
+  conf="$ROOT/initcpio/99-omarchy-matrix-splash.conf"
+  ui="$tmp/buildroot/usr/lib/omarchy-splash/ui"
+  assets="$tmp/assets"
+
+  # Order, and the guard against a drop-in left without its hook.
+  mkdir -p "$tmp/etc/initcpio/install"
+  order=$(OMARCHY_MATRIX_ETC_ROOT="$tmp" bash -c 'HOOKS=(base omarchy-splash block); source "$1"; source "$1"; printf "%s " "${HOOKS[@]}"' bash "$conf")
+  [[ $order == 'base omarchy-splash block ' ]] ||
+    fail "the splash drop-in adds a hook that is not installed: [$order]"
+  touch "$tmp/etc/initcpio/install/omarchy-matrix-splash"
+  order=$(OMARCHY_MATRIX_ETC_ROOT="$tmp" bash -c 'HOOKS=(base omarchy-splash block); source "$1"; source "$1"; printf "%s " "${HOOKS[@]}"' bash "$conf")
+  [[ $order == 'base omarchy-splash omarchy-matrix-splash block ' ]] ||
+    fail "the splash hook is not right after omarchy-splash, once: [$order]"
+
+  mkdir -p "$assets" "$tmp/fixture"
+  for name in MatrixSplash.qml Story.js box-key.png box-bar.png box-granted.png box-denied.png \
+    keydots.png bar.png digits.png crt-vignette.png line-boot-0.png lineglow-boot-0.png; do
+    echo "$name" >"$assets/$name"
+  done
+  cat >"$tmp/fixture/shell.qml" <<'QML'
+ShellRoot {
+  property string phase: "splash"
+  readonly property Password password: Password {
+  }
+  readonly property Layouts layouts: Layouts {
+  }
+  property real progress: 0
+  property string message: ""
+  function settle() {
+  }
+}
+QML
+  cat >"$tmp/fixture/Splash.qml" <<'QML'
+PanelWindow {
+  // Keys arrive through an invisible TextInput rather than a plain Item
+  TextInput {
+  }
+}
+QML
+
+  run_hook_build() { # <splash ui sources>
+    rm -rf "$tmp/buildroot"
+    mkdir -p "$ui"
+    cp "$1/shell.qml" "$1/Splash.qml" "$ui/"
+    BUILDROOT="$tmp/buildroot" OMARCHY_MATRIX_SPLASH_ASSETS="$assets" bash -c '
+      warning() { echo "WARNING: $*"; }
+      add_file() { mkdir -p "$BUILDROOT${2%/*}" && cp "$1" "$BUILDROOT$2"; }
+      source "$1"
+      build
+    ' bash "$hook"
+  }
+
+  local sources=("$tmp/fixture")
+  source=/usr/share/omarchy/default/splash/ui
+  [[ -f $source/shell.qml ]] && sources+=("$source")
+  for source in "${sources[@]}"; do
+    run_hook_build "$source" >/dev/null || fail "the splash hook fails on $source"
+    # Exactly these lines are added: a cut brace would break the whole screen.
+    diff <(diff "$source/Splash.qml" "$ui/Splash.qml" | grep '^[<>]') - >/dev/null <<'WANT' ||
+>   Loader {
+>     anchors.fill: parent
+>     Component.onCompleted: setSource("MatrixSplash.qml", { shell: window.shell })
+>   }
+> 
+WANT
+      fail "the splash hook does not add exactly the Loader to $source/Splash.qml"
+    diff <(diff "$source/shell.qml" "$ui/shell.qml" | grep '^[<>]') - >/dev/null <<'WANT' ||
+>   property int matrixGranted: 0
+> 
+>     matrixGranted++
+WANT
+      fail "the splash hook does not add exactly the unlock counter to $source/shell.qml"
+    [[ -f $ui/MatrixSplash.qml && -f $ui/mx/Story.js && -f $ui/mx/line-boot-0.png ]] ||
+      fail "the splash hook does not add the screen and its pictures"
+  done
+
+  # Omarchy's screen stays byte for byte when anything is off.
+  untouched() { # <what>
+    cmp -s "$1/shell.qml" "$ui/shell.qml" && cmp -s "$1/Splash.qml" "$ui/Splash.qml" &&
+      [[ ! -e $ui/MatrixSplash.qml ]]
+  }
+  mv "$assets/box-denied.png" "$tmp/kept"
+  grep -q WARNING <<<"$(run_hook_build "$tmp/fixture")" || fail "a missing picture is not reported"
+  untouched "$tmp/fixture" || fail "the splash hook edits the screen with a picture missing"
+  mv "$tmp/kept" "$assets/box-denied.png"
+
+  local broken
+  for broken in 's/function settle()/function done()/' 's/property real progress:/property real done:/'; do
+    mkdir -p "$tmp/changed"
+    cp "$tmp/fixture/"*.qml "$tmp/changed/"
+    sed -i "$broken" "$tmp/changed/shell.qml"
+    grep -q WARNING <<<"$(run_hook_build "$tmp/changed")" || fail "a changed Omarchy splash is not reported ($broken)"
+    untouched "$tmp/changed" || fail "the splash hook edits a changed Omarchy splash ($broken)"
+  done
+
+  # The CLI asks the hook itself whether it still fits.
+  HOME="$tmp" OMARCHY_PATH="$tmp/omarchy" bash -c 'source "$0" -h >/dev/null; splash_overlay_fits "$1"' \
+    "$ROOT/bin/omarchy-matrix" "$ROOT" && fail "splash_overlay_fits accepts an Omarchy without the splash"
+  mkdir -p "$tmp/omarchy/default/splash/ui"
+  cp "$tmp/fixture/"*.qml "$tmp/omarchy/default/splash/ui/"
+  HOME="$tmp" OMARCHY_PATH="$tmp/omarchy" bash -c 'source "$0" -h >/dev/null; splash_overlay_fits "$1"' \
+    "$ROOT/bin/omarchy-matrix" "$ROOT" || fail "splash_overlay_fits rejects a splash that fits"
+  unset -f run_hook_build untouched
 }
 
 # --- boot off removes the hook ------------------------------------------------
@@ -1043,6 +1164,8 @@ check_boot_leftovers() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
   mkdir -p "$tmp/home"
+  # The hook files of this machine are not part of any case.
+  local -x OMARCHY_MATRIX_ETC_ROOT="$tmp"
 
   # boot_leftovers branches: (boot_applied, early, matrix dir, still) -> leftovers?
   if HOME="$tmp/home" bash -c '
@@ -1370,7 +1493,7 @@ PY
 
 check_shell install.sh uninstall.sh bin/omarchy-matrix lib/pack.sh tools/preview-plymouth.sh \
   tools/capture-showcase.sh tools/check.sh initcpio/hooks/omarchy-matrix-backlight \
-  initcpio/install/omarchy-matrix-backlight
+  initcpio/install/omarchy-matrix-backlight initcpio/install/omarchy-matrix-splash
 check_python lib/*.py tools/*.py
 check_qml Service.qml MatrixRain.qml
 check_validate "$ROOT"
@@ -1379,6 +1502,7 @@ check_repo_hygiene
 check_early_backlight
 check_early_backlight_removal
 check_early_backlight_paths
+check_splash_overlay
 check_uninstall_removal
 check_keyline_guard
 check_sync_files

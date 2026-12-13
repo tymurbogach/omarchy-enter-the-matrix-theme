@@ -68,8 +68,21 @@ pack_in_effect() {
 # identifies a theme by comparing logo.png inside Omarchy's OWN theme folder,
 # and ours is a separate theme that it cannot see. `plymouth-set-default-theme`
 # with no arguments prints the real answer and needs no sudo.
+# Since 4.6 the boot screen is our hook over Omarchy's splash, and Plymouth only
+# draws shutdown and reboot. Either one means the splash is on. Before 4.6 the
+# hook is inert, so only the Plymouth theme counts there.
 boot_applied() {
-  [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]]
+  [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]] ||
+    { omarchy_has_splash && splash_overlay_installed; }
+}
+
+# How to turn the Matrix boot on. 4.6 removed Appearance › Unlock.
+boot_on_hint() {
+  if omarchy_has_splash; then
+    printf '%s boot on' "$SELF"
+  else
+    printf 'Appearance › Unlock or %s boot on' "$SELF"
+  fi
 }
 
 # Omarchy's own still splash carries this theme when its logo is the theme's
@@ -131,6 +144,9 @@ installed_pairs() {
   echo "$theme/initcpio/hooks/omarchy-matrix-backlight|$SHARE_DIR/initcpio/hooks/omarchy-matrix-backlight"
   echo "$theme/initcpio/install/omarchy-matrix-backlight|$SHARE_DIR/initcpio/install/omarchy-matrix-backlight"
   echo "$theme/initcpio/99-omarchy-matrix-backlight.conf|$SHARE_DIR/initcpio/99-omarchy-matrix-backlight.conf"
+  echo "$theme/initcpio/install/omarchy-matrix-splash|$SHARE_DIR/initcpio/install/omarchy-matrix-splash"
+  echo "$theme/initcpio/99-omarchy-matrix-splash.conf|$SHARE_DIR/initcpio/99-omarchy-matrix-splash.conf"
+  echo "$theme/initcpio/splash/MatrixSplash.qml|$SHARE_DIR/initcpio/splash/MatrixSplash.qml"
   echo "$theme/provider.json|$SHARE_DIR/provider.json"
 }
 
@@ -405,6 +421,7 @@ matrix_theme_dir_present() {
 boot_leftovers() {
   boot_applied && return 1
   early_backlight_present && return 0
+  splash_overlay_present && return 0
   matrix_theme_dir_present && return 0
   omarchy_boot_is_ours
 }
@@ -432,6 +449,11 @@ warn_omarchy_splash_permissions() {
 
 # Remove it before a rebuild, otherwise an old initramfs would still run it
 # after Off.
+remove_splash_overlay() {
+  splash_overlay_present || return 1
+  sudo rm -f "$SPLASH_HOOK" "$SPLASH_CONFIG"
+}
+
 remove_early_backlight() {
   early_backlight_present || return 1
   sudo rm -f "$EARLY_HOOK" "$EARLY_INSTALL" "$EARLY_CONFIG"
@@ -442,13 +464,18 @@ remove_early_backlight() {
 # nothing, and dragged somebody who had picked `spinner` back to Omarchy's,
 # overriding a choice the pack never made. The directory goes either way.
 boot_off() {
-  local removed_early_backlight=0
-  if remove_early_backlight; then
-    removed_early_backlight=1
+  local rebuild=0 restored=0
+  if remove_early_backlight; then rebuild=1; fi
+  if remove_splash_overlay; then rebuild=1; fi
+  if [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]] || omarchy_boot_is_ours; then
+    restore_plymouth_default || restored=$?
+    case $restored in
+    0) rebuild=1 ;;
+    2) rebuild=0 ;;
+    *) return 1 ;;
+    esac
   fi
-  if boot_applied || omarchy_boot_is_ours; then
-    omarchy-plymouth-reset || return 1
-  elif ((removed_early_backlight)); then
+  if ((rebuild)); then
     initramfs_rebuild || return 1
   fi
   remove_plymouth_theme
@@ -551,7 +578,7 @@ cmd_hook_post_update() {
     local what="The Matrix boot splash left files behind."
     omarchy_boot_is_ours && what="Omarchy's still splash carries this theme's card, not the Matrix splash."
     omarchy-notification-send -g 󰟵 "$DISPLAY_NAME" \
-      "$what For the animation: Appearance › Unlock or $SELF boot on. To remove it all: $SELF boot off." \
+      "$what For the animation: $(boot_on_hint). To remove it all: $SELF boot off." \
       2>/dev/null || true
   fi
 }
@@ -613,15 +640,23 @@ cmd_status() {
   fi
 
   if boot_applied; then
-    status_row on boot "the lines from the film, before login"
+    if ! omarchy_has_splash; then
+      status_row on boot "the lines from the film, before login"
+    elif ! splash_overlay_installed; then
+      status_row off boot "shutdown and reboot only. For the boot screen: $SELF boot on"
+    elif ! splash_overlay_fits "$ROOT"; then
+      status_row off boot "Omarchy's splash has changed, so its own boot screen shows. Shutdown and reboot keep the lines"
+    else
+      status_row on boot "the lines from the film, before login"
+    fi
   elif boot_leftovers; then
     if omarchy_boot_is_ours; then
-      status_row off boot "Omarchy's still splash with this theme's card. For the animation: Appearance › Unlock or $SELF boot on. To remove it all: $SELF boot off"
+      status_row off boot "Omarchy's still splash with this theme's card. For the animation: $(boot_on_hint). To remove it all: $SELF boot off"
     else
-      status_row off boot "files of the Matrix splash left behind. For the animation: Appearance › Unlock or $SELF boot on. To remove it all: $SELF boot off"
+      status_row off boot "files of the Matrix splash left behind. For the animation: $(boot_on_hint). To remove it all: $SELF boot off"
     fi
   else
-    status_row off boot "Omarchy's splash. For the Matrix one: Appearance › Unlock"
+    status_row off boot "Omarchy's splash. For the Matrix one: $(boot_on_hint)"
   fi
 }
 
@@ -701,8 +736,7 @@ Usage: $SELF <command>
                               'omarchy refresh shell'
   update --check|<full-sha>   Apply the named full commit SHA, then doctor.
                               --check only shows the candidate
-  boot on|off                 The Matrix boot splash, as Appearance › Unlock sets
-                              it. Needs sudo
+  boot on|off                 The Matrix boot splash. Needs sudo
   uninstall [--keep-theme]    Remove the pack, and the theme unless
                               --keep-theme
 
@@ -710,7 +744,7 @@ There is nothing to switch. While the $DISPLAY_NAME theme is on:
   desktop       rains when the rain is the background (Appearance › Background)
   screensaver   rains over Omarchy's screensaver, whenever Omarchy opens it
   lock          rains behind the password field
-  boot          types the lines from the film, when Appearance › Unlock picks it
+  boot          types the lines from the film, after $SELF boot on
 USAGE
 }
 

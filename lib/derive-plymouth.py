@@ -49,6 +49,10 @@ INITCPIO_HOOK = Path("/etc/initcpio/hooks/omarchy-matrix-backlight")
 INITCPIO_INSTALL = Path("/etc/initcpio/install/omarchy-matrix-backlight")
 INITCPIO_CONFIG = Path("/etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf")
 EARLY_BACKLIGHT_CONFIG = "early-backlight.conf"
+# Omarchy 4.6 draws the boot screen itself, with Quickshell in the initramfs.
+# This hook draws ours over it, from MatrixSplash.qml and the same PNGs.
+SPLASH_INSTALL = Path("/etc/initcpio/install/omarchy-matrix-splash")
+SPLASH_CONFIG = Path("/etc/mkinitcpio.conf.d/99-omarchy-matrix-splash.conf")
 # The boot is Neo's terminal, not the desktop. Keep its black independent from
 # colors.toml, whose softer background suits the running desktop instead.
 BOOT_BACKGROUND_HEX = "000000"
@@ -453,6 +457,24 @@ def storyboard(mode="boot"):
             if offset != len(post) - 1:
                 steps.append((index, 0, gap_pause))
     return steps, gate
+
+
+def splash_story():
+    """The boot storyboard for MatrixSplash.qml, as a script it can import.
+
+    `after` is the first step of the lines that follow the unlock. The splash
+    jumps there, because it ends about a second after the disk opens.
+    """
+    steps, gate = storyboard("boot")
+    after = next((n for n, (line, _, _) in enumerate(steps)
+                  if line >= PRE_COUNT), 0)
+    table = ",".join(f"[{line},{shown},{frames}]" for line, shown, frames in steps)
+    chars = ",".join(str(len(line)) for line in BOOT_LINES)
+    return (".pragma library\n"
+            f"var steps=[{table}];\n"
+            f"var chars=[{chars}];\n"
+            f"var gate={-1 if gate is None else gate};\n"
+            f"var after={after};\n")
 
 
 def percent_cells():
@@ -1791,6 +1813,24 @@ def install_early_backlight():
                         str(destination)], check=True)
 
 
+def install_splash_overlay():
+    """Install the hook that draws the boot screen over Omarchy's splash.
+
+    A no-op on an Omarchy without that splash: the drop-in only adds the hook
+    after omarchy-splash, and Plymouth keeps drawing the boot.
+    """
+    sources = (
+        (INITCPIO / "install/omarchy-matrix-splash", SPLASH_INSTALL, "755"),
+        (INITCPIO / "99-omarchy-matrix-splash.conf", SPLASH_CONFIG, "644"),
+    )
+    for source, _, _ in sources:
+        if not source.is_file():
+            die(f"the initcpio source is missing: {source}. Re-install the theme.")
+    for source, destination, mode in sources:
+        subprocess.run(["sudo", "install", "-D", "-m", mode, str(source),
+                        str(destination)], check=True)
+
+
 def stage(target, colours, theme_dir):
     background, foreground, accent, logo = colours
     if not (SOURCE / "omarchy.script").is_file():
@@ -1829,6 +1869,11 @@ def stage(target, colours, theme_dir):
     metrics = splash_assets(target, face, COLOUR_HEX or accent, panel,
                             GLOW_COLOUR_HEX)
     early_backlight = write_early_backlight_config(target)
+
+    # The boot screen for Omarchy 4.6 (initcpio/install/omarchy-matrix-splash).
+    # It lives with the theme, so it is root-owned and leaves with it.
+    shutil.copy2(INITCPIO / "splash/MatrixSplash.qml", target / "MatrixSplash.qml")
+    (target / "Story.js").write_text(splash_story())
 
     r, g, b = (int(BOOT_BACKGROUND_HEX[i:i + 2], 16) / 255 for i in (0, 2, 4))
     script = (target / "omarchy.script").read_text()
@@ -2020,6 +2065,7 @@ def main():
                 subprocess.run(["sudo", "rm", "-f", str(TARGET / EARLY_BACKLIGHT_CONFIG),
                                 str(INITCPIO_HOOK), str(INITCPIO_INSTALL),
                                 str(INITCPIO_CONFIG)], check=True)
+            install_splash_overlay()
             subprocess.run(["sudo", "plymouth-set-default-theme", THEME], check=True)
 
             # The same rebuild, with the same log, as Omarchy's own

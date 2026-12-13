@@ -64,7 +64,7 @@ There is nothing to switch. Omarchy's own menus decide, and the rain follows:
 | Desktop | **Appearance › Background.** The rain is one background in the list, and any other background stops it. A theme set starts on the rain. It always rains while the rain is the background, on mains and on battery, with windows open or not. |
 | Screensaver | **Omarchy.** The rain covers Omarchy's own screensaver whenever Omarchy opens it, unless a screensaver picker saved another choice. Your idle timing, Stay Awake, the key that ends it and the lock that follows it all stay Omarchy's. |
 | Lock | **The theme.** Rain behind the password field whenever the theme is on. The lock is derived from your own, never shipped as a copy, so Omarchy's PAM and fingerprint flows keep arriving. |
-| Boot | **Appearance › Unlock.** The Enter the Matrix card types the lines from the film before login, and two more on the way out, different for a shutdown and for a reboot. Any other card boots that theme, with nothing of Matrix left. Either way it is one rebuild of the initramfs, and it asks for your password. |
+| Boot | **`omarchy-matrix boot on`.** The lines from the film type while you enter the disk password, and two more on the way out, different for a shutdown and for a reboot. A wrong password shows ACCESS DENIED. `boot off` removes it. Either way it is one rebuild of the initramfs, and it asks for your password. Before Omarchy 4.6, **Appearance › Unlock** does the same. |
 
 The command line has five commands:
 
@@ -72,7 +72,7 @@ The command line has five commands:
 omarchy-matrix status       # what is happening right now
 omarchy-matrix doctor       # put everything back, for example after 'omarchy refresh shell'
 omarchy-matrix update       # apply one named commit, then doctor (see below)
-omarchy-matrix boot on      # the boot splash, as Appearance › Unlock sets it
+omarchy-matrix boot on      # the boot splash; boot off removes it
 omarchy-matrix uninstall
 ```
 
@@ -89,8 +89,14 @@ The command refuses anything else: a short SHA, an unknown object, the commit
 you already have, or anything that is not a fast-forward of your checkout.
 There is no pull of a branch, so no unreviewed code can arrive by itself.
 
+Omarchy 4.6 draws the boot screen itself, so the pack draws over it. One
+initramfs hook edits the copy of Omarchy's screen that goes into the boot
+image. Keys, layouts and the unlock stay Omarchy's. Omarchy's files on disk
+never change. If an update changes that screen, the hook leaves it alone,
+Omarchy's own screen shows, and `status` says so.
+
 `boot on` records the current screen brightness and applies that percentage in
-the initramfs before Plymouth starts. This prevents the brightness step when
+the initramfs before the splash starts. This prevents the brightness step when
 the system later restores its desktop setting. If you deliberately change that
 setting, run `omarchy-matrix boot on` again before the next reboot.
 
@@ -103,11 +109,10 @@ Try the lock without locking yourself out: `omarchy-shell lock preview`. See the
 boot splash without rebooting: `tools/preview-plymouth.sh` from a checkout, and
 the shutdown one without shutting down: append `--mode shutdown`.
 
-> **If your disk is encrypted**, Plymouth is also what asks for your passphrase.
-> The pack adds a callback rather than editing one, and falls back to Omarchy's
-> own dialog rather than to no dialog. If anything goes wrong:
-> `omarchy plymouth reset` from a running system, or `plymouth.enable=0` on the
-> kernel line from your boot loader.
+> **If your disk is encrypted**, this screen asks for your passphrase. The pack
+> falls back to Omarchy's own screen rather than to no screen, and Omarchy asks
+> on the console if its screen cannot start. Press Escape for the console
+> prompt at any time. To remove the pack's screen, run `omarchy-matrix boot off`.
 
 Worth knowing:
 
@@ -128,15 +133,15 @@ Automatic:
 |---|---|
 | `omarchy theme set enter-the-matrix` | The pack comes back, and Omarchy starts on the rain |
 | `omarchy theme set <other>` | The pack stands down |
-| `omarchy update` | The lock, the boot splash and the Appearance › Unlock row are derived again from the updated sources |
+| `omarchy update` | The lock and the boot splash are derived again from the updated sources |
 
 Standing down means: the plugin is disabled, Omarchy's screensaver shows
 without the rain, and **the lock clone is deleted**, with `omarchy plugin
 remove`, which is what re-enables Omarchy's own lock. Merely disabling it would
 leave you with no lock enabled at all.
 
-The boot splash is the exception and does not stand down: the Plymouth splash
-belongs to the system, not to the theme.
+The boot splash is the exception and does not stand down: it belongs to the
+system, not to the theme.
 
 ## Remove
 
@@ -186,6 +191,8 @@ bar:
 /usr/share/plymouth/themes/omarchy-matrix/                              only while the Matrix boot splash is on
 /etc/initcpio/{hooks,install}/omarchy-matrix-backlight                   only while the Matrix boot splash is on
 /etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf                 only while the Matrix boot splash is on
+/etc/initcpio/install/omarchy-matrix-splash                             only while the Matrix boot splash is on
+/etc/mkinitcpio.conf.d/99-omarchy-matrix-splash.conf                    only while the Matrix boot splash is on
 ```
 
 The lock and Plymouth theme are derived. The initcpio files are an additive

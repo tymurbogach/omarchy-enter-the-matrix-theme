@@ -235,7 +235,7 @@ offer_live_background "$live_theme"
 # itself, and no file writes the share path by hand.
 
 mkdir -p "$BIN_DIR" "$SHARE_DIR/bin" "$SHARE_DIR/lib" \
-  "$SHARE_DIR/initcpio/hooks" "$SHARE_DIR/initcpio/install"
+  "$SHARE_DIR/initcpio/hooks" "$SHARE_DIR/initcpio/install" "$SHARE_DIR/initcpio/splash"
 install -m 755 "$HERE/bin/$CLI" "$SHARE_DIR/bin/$CLI"
 install -m 755 "$HERE/lib/derive-lock.py" "$SHARE_DIR/lib/derive-lock.py"
 install -m 755 "$HERE/lib/derive-plymouth.py" "$SHARE_DIR/lib/derive-plymouth.py"
@@ -250,6 +250,13 @@ install -m 755 "$HERE/initcpio/install/omarchy-matrix-backlight" \
   "$SHARE_DIR/initcpio/install/omarchy-matrix-backlight"
 install -m 644 "$HERE/initcpio/99-omarchy-matrix-backlight.conf" \
   "$SHARE_DIR/initcpio/99-omarchy-matrix-backlight.conf"
+# The boot screen for Omarchy 4.6: its hook, its drop-in and the screen itself.
+install -m 755 "$HERE/initcpio/install/omarchy-matrix-splash" \
+  "$SHARE_DIR/initcpio/install/omarchy-matrix-splash"
+install -m 644 "$HERE/initcpio/99-omarchy-matrix-splash.conf" \
+  "$SHARE_DIR/initcpio/99-omarchy-matrix-splash.conf"
+install -m 644 "$HERE/initcpio/splash/MatrixSplash.qml" \
+  "$SHARE_DIR/initcpio/splash/MatrixSplash.qml"
 install -m 644 "$PROVIDER" "$SHARE_DIR/provider.json"
 # uninstall.sh lives in the theme directory, and `omarchy theme remove` deletes
 # that directory and nothing else -- so a copy goes to the share dir, where it

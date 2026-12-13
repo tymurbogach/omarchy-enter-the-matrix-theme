@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 
 build() {
+    # The plymouth hook carried this file with the whole theme. Omarchy's own
+    # splash does not, so bring it along.
+    local config=/usr/share/plymouth/themes/omarchy-matrix/early-backlight.conf
+    if [[ -f $config ]]; then
+        add_file "$config"
+    fi
     add_runscript
 }
 

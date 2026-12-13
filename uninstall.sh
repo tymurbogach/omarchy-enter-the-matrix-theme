@@ -91,13 +91,21 @@ OMARCHY_MATRIX_PROVIDER="$PROVIDER" "$HERE/lib/derive-menu.py" --remove >/dev/nu
 # in lib/pack.sh, so this script and boot off cannot drift apart. This is not
 # boot_off: with --keep-theme a still splash carrying this theme stays, while
 # boot_off would reset it.
-early_backlight_removed=0
+boot_files_removed=0
 if early_backlight_present; then
   echo "· removing the early boot backlight hook (needs your password)"
   if sudo rm -f "$EARLY_HOOK" "$EARLY_INSTALL" "$EARLY_CONFIG"; then
-    early_backlight_removed=1
+    boot_files_removed=1
   else
     echo "  skipped — remove the Matrix backlight hook from /etc/initcpio later" >&2
+  fi
+fi
+if splash_overlay_present; then
+  echo "· removing the boot screen hook (needs your password)"
+  if sudo rm -f "$SPLASH_HOOK" "$SPLASH_CONFIG"; then
+    boot_files_removed=1
+  else
+    echo "  skipped — remove omarchy-matrix-splash from /etc/initcpio later" >&2
   fi
 fi
 
@@ -116,15 +124,17 @@ boot_reset=0
 if [[ ${current_plymouth:-} == "$PLYMOUTH_THEME" ]] ||
   { ((!KEEP_THEME)) && [[ $omarchy_plymouth == "$SLUG" ]]; }; then
   echo "· handing the boot splash back (needs your password, rebuilds the initramfs)"
-  if omarchy-plymouth-reset; then
-    boot_reset=1
-  else
-    echo "  skipped — undo it later with: omarchy plymouth reset" >&2
-  fi
+  restored=0
+  restore_plymouth_default || restored=$?
+  case $restored in
+  0) boot_files_removed=1 ;;
+  2) boot_reset=1 ;;
+  *) echo "  skipped — undo it later with: sudo plymouth-set-default-theme omarchy" >&2 ;;
+  esac
 fi
 
-if ((early_backlight_removed && !boot_reset)); then
-  echo "· rebuilding the initramfs without the Matrix backlight hook"
+if ((boot_files_removed && !boot_reset)); then
+  echo "· rebuilding the initramfs without the Matrix boot hooks"
   initramfs_rebuild || {
     if command -v limine-mkinitcpio >/dev/null 2>&1; then
       echo "  skipped — rebuild later with: sudo limine-mkinitcpio" >&2
