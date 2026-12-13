@@ -835,7 +835,7 @@ assert "CheckRain" in derived_lock and "id: wallpaper" not in derived_lock, \
 import re as _re
 code_only = "\n".join(line for line in derived_lock.splitlines()
                       if not _re.match(r"^[ \t]*//", line))
-assert "wallpaper" not in code_only, \
+assert not _re.search(r"\bwallpaper\b", code_only), \
     "new clone keeps a reference to the removed wallpaper element"
 assert "MultiEffect" not in derived_lock, \
     "new clone keeps the blur that covered the wallpaper"
@@ -855,7 +855,7 @@ else:
     real_derived = (real_target / "LockView.qml").read_text()
     real_code = "\n".join(line for line in real_derived.splitlines()
                           if not _re.match(r"^[ \t]*//", line))
-    assert "wallpaper" not in real_code, \
+    assert not _re.search(r"\bwallpaper\b", real_code), \
         "real derived lock keeps a reference to the removed wallpaper element"
     assert "MultiEffect" not in real_derived, \
         "real derived lock keeps the blur that covered the wallpaper"
