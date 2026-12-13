@@ -923,13 +923,32 @@ PY
 # choice runs through a fake switcher and a fake launcher, so every branch is
 # seen without sudo and without a terminal.
 
+# One menu per case: the installed one, and a 4.5 fixture with an Unlock row.
+# Omarchy 4.6 removed that row, so the installed menu alone would not cover it.
 check_menu() {
   section "Unlock row (lib/derive-menu.py)"
-  local omarchy="${OMARCHY_PATH:-/usr/share/omarchy}"
+  local omarchy="${OMARCHY_PATH:-/usr/share/omarchy}" fixture
   if [[ ! -f $omarchy/default/omarchy/omarchy-menu.jsonc ]]; then
     echo "  skip: no Omarchy menu installed" >&2
     return 0
   fi
+  check_menu_case "$omarchy"
+
+  fixture=$(mktemp -d)
+  mkdir -p "$fixture/default/omarchy" "$fixture/config/omarchy/extensions"
+  cp "$omarchy/config/omarchy/extensions/omarchy-menu.jsonc" "$fixture/config/omarchy/extensions/"
+  cat >"$fixture/default/omarchy/omarchy-menu.jsonc" <<'JSON'
+{
+  "appearance.unlock": {"icon":"u","label":"Unlock","action":"unlock=$(omarchy-plymouth-switcher); if [[ $unlock == default ]]; then omarchy-launch-floating-terminal-with-presentation omarchy-plymouth-reset; elif [[ -n $unlock ]]; then omarchy-launch-floating-terminal-with-presentation \"omarchy-plymouth-set-by-theme $(printf %q \"$unlock\")\"; fi"},
+  "remove.theme": {"icon":"t","label":"Theme","action":"omarchy-theme-remove"}
+}
+JSON
+  check_menu_case "$fixture"
+  rm -rf "$fixture"
+}
+
+check_menu_case() { # <omarchy path>
+  local omarchy="$1"
   (
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
@@ -939,13 +958,14 @@ check_menu() {
     slug=$(jq -r .slug "$ROOT/provider.json")
     cli="$HOME/.local/bin/$(jq -r .cli "$ROOT/provider.json")"
 
-    # The Unlock row must derive the same safe action.
     python3 - "$ROOT/lib/derive-menu.py" <<'PYCODE' || exit 1
 import runpy, sys
 module = runpy.run_path(sys.argv[1])
 base = module["omarchy_menu"]()
-row = next(base[key] for key in module["UNLOCK_IDS"] if key in base)
-for key in module["UNLOCK_IDS"]:
+present = [key for key in module["UNLOCK_IDS"] if key in base]
+assert set(module["patches_for"](base)) == {*present, module["REMOVE"]}
+for key in present:
+    row = base[key]
     menu = {key: row, module["REMOVE"]: base[module["REMOVE"]]}
     patches = module["patches_for"](menu)
     assert key in patches
@@ -975,10 +995,7 @@ raw = re.sub(r",(\s*[}\]])", r"\1", raw)
 print(json.loads(raw)[sys.argv[2]]["action"])
 PY
     }
-    unlock_id="appearance.unlock"
-    grep -q '"appearance\.unlock"' "$omarchy/default/omarchy/omarchy-menu.jsonc" ||
-      { echo "  FAIL: Omarchy's menu has no appearance.unlock row" >&2; exit 1; }
-    action=$(row_action "$unlock_id") && remove=$(row_action remove.theme) ||
+    remove=$(row_action remove.theme) ||
       { echo "  FAIL: the menu does not parse the way Omarchy parses it" >&2; exit 1; }
 
     # Remove > Theme: Omarchy's command first and unchanged, then ours.
@@ -986,20 +1003,27 @@ PY
     [[ $remove == "$want" ]] || { echo "  FAIL: remove.theme runs [$remove], want [$want]" >&2; exit 1; }
     bash -n -c "$remove" || { echo "  FAIL: remove.theme is not a command that bash can read" >&2; exit 1; }
 
-    printf '#!/bin/bash\necho "$CHOICE"\n' >"$tmp/fake/omarchy-plymouth-switcher"
-    printf '#!/bin/bash\nprintf "%%s" "$*" >"$OUT"\n' >"$tmp/fake/omarchy-launch-floating-terminal-with-presentation"
-    chmod +x "$tmp/fake"/*
-    expect() { # <choice> <the command that the terminal must run>
-      local got
-      CHOICE="$1" OUT="$tmp/out" PATH="$tmp/fake:$PATH" bash -c "$action"
-      got=$(cat "$tmp/out")
-      rm -f "$tmp/out"
-      [[ $got == "$2" ]] || { echo "  FAIL: $1 runs [$got], want [$2]" >&2; exit 1; }
-      bash -n -c "$got" || { echo "  FAIL: $1 hands the terminal a command that bash cannot read" >&2; exit 1; }
-    }
-    expect "$slug" "'$cli' boot on"
-    expect default "omarchy-plymouth-reset && '$cli' boot off"
-    expect tokyo-night "omarchy-plymouth-set-by-theme tokyo-night && '$cli' boot off"
+    if grep -q '"appearance\.unlock"' "$omarchy/default/omarchy/omarchy-menu.jsonc"; then
+      action=$(row_action appearance.unlock) ||
+        { echo "  FAIL: no Unlock row although Omarchy ships one" >&2; exit 1; }
+      printf '#!/bin/bash\necho "$CHOICE"\n' >"$tmp/fake/omarchy-plymouth-switcher"
+      printf '#!/bin/bash\nprintf "%%s" "$*" >"$OUT"\n' >"$tmp/fake/omarchy-launch-floating-terminal-with-presentation"
+      chmod +x "$tmp/fake"/*
+      expect() { # <choice> <the command that the terminal must run>
+        local got
+        CHOICE="$1" OUT="$tmp/out" PATH="$tmp/fake:$PATH" bash -c "$action"
+        got=$(cat "$tmp/out")
+        rm -f "$tmp/out"
+        [[ $got == "$2" ]] || { echo "  FAIL: $1 runs [$got], want [$2]" >&2; exit 1; }
+        bash -n -c "$got" || { echo "  FAIL: $1 hands the terminal a command that bash cannot read" >&2; exit 1; }
+      }
+      expect "$slug" "'$cli' boot on"
+      expect default "omarchy-plymouth-reset && '$cli' boot off"
+      expect tokyo-night "omarchy-plymouth-set-by-theme tokyo-night && '$cli' boot off"
+    else
+      ! row_action appearance.unlock >/dev/null 2>&1 ||
+        { echo "  FAIL: an Unlock row that Omarchy does not ship" >&2; exit 1; }
+    fi
 
     "$ROOT/lib/derive-menu.py" --remove >/dev/null
     cmp -s "$menu" "$omarchy/config/omarchy/extensions/omarchy-menu.jsonc" ||

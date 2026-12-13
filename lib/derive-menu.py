@@ -119,9 +119,10 @@ def patch_remove(action):
 
 
 def patches_for(menu):
-    # 2.0 targets Omarchy 4.5, whose row id is appearance.unlock.
-    unlock = next((row_id for row_id in UNLOCK_IDS if row_id in menu), UNLOCK_IDS[0])
-    return {unlock: patch_unlock, REMOVE: patch_remove}
+    # Omarchy 4.5 has the appearance.unlock row. Omarchy 4.6 removed it with the
+    # Plymouth boot prompt, so its absence is expected and not a failure.
+    unlock = {row_id: patch_unlock for row_id in UNLOCK_IDS if row_id in menu}
+    return {**unlock, REMOVE: patch_remove}
 
 
 def omarchy_menu():
