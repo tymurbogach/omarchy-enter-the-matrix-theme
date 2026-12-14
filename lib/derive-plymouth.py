@@ -24,6 +24,7 @@ Verify it with `tools/preview-plymouth.sh`, which runs this for real in a window
 """
 
 import os
+import json
 import re
 import shutil
 import string
@@ -53,6 +54,11 @@ EARLY_BACKLIGHT_CONFIG = "early-backlight.conf"
 # This hook draws ours over it, from MatrixSplash.qml and the same PNGs.
 SPLASH_INSTALL = Path("/etc/initcpio/install/omarchy-matrix-splash")
 SPLASH_CONFIG = Path("/etc/mkinitcpio.conf.d/99-omarchy-matrix-splash.conf")
+# Plymouth draws shutdown and reboot. systemd runs this before it starts, and
+# it picks our theme or Omarchy's by the current theme's colors.
+SHUTDOWN_SCRIPT = Path("/usr/local/lib/omarchy-matrix/shutdown-theme")
+SHUTDOWN_UNITS = ("plymouth-reboot", "plymouth-poweroff", "plymouth-halt",
+                  "plymouth-kexec")
 # The boot is Neo's terminal, not the desktop. Keep its black independent from
 # colors.toml, whose softer background suits the running desktop instead.
 BOOT_BACKGROUND_HEX = "000000"
@@ -459,7 +465,36 @@ def storyboard(mode="boot"):
     return steps, gate
 
 
-def splash_story():
+def splash_signature(theme_dir):
+    """The four colors Omarchy publishes while this theme is current.
+
+    Asked of Omarchy's own resolver, so the fallbacks match. The boot screen
+    and the shutdown selector compare them with what Omarchy published.
+    """
+    try:
+        listing = subprocess.run(
+            ["omarchy-theme-color", "--file", str(theme_dir / "colors.toml"),
+             "--all"], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        die("omarchy-theme-color could not read the theme's colors.toml")
+    palette = dict(line.split("\t", 1) for line in listing.splitlines()
+                   if "\t" in line)
+    signature = {}
+    # The order omarchy-theme-set-splash takes each color in.
+    for name, fallback in (("background", "background"),
+                           ("foreground", "foreground"),
+                           ("accent", "accent"), ("error", "red")):
+        for key in (f"splash_{name}", fallback):
+            value = palette.get(key, "").lstrip("#").lower()
+            if re.fullmatch(r"[0-9a-f]{6}", value):
+                signature[name] = f"#{value}"
+                break
+        else:
+            die(f"`{fallback}` is missing from colors.toml")
+    return signature
+
+
+def splash_story(signature):
     """The boot storyboard for MatrixSplash.qml, as a script it can import.
 
     `after` is the first step of the lines that follow the unlock. The splash
@@ -474,7 +509,8 @@ def splash_story():
             f"var steps=[{table}];\n"
             f"var chars=[{chars}];\n"
             f"var gate={-1 if gate is None else gate};\n"
-            f"var after={after};\n")
+            f"var after={after};\n"
+            f"var theme={json.dumps(signature)};\n")
 
 
 def percent_cells():
@@ -1831,6 +1867,22 @@ def install_splash_overlay():
                         str(destination)], check=True)
 
 
+def install_shutdown_switch():
+    """Make shutdown and reboot follow the theme."""
+    script = ROOT / "systemd/shutdown-theme"
+    dropin = ROOT / "systemd/omarchy-matrix.conf"
+    for source in (script, dropin):
+        if not source.is_file():
+            die(f"the systemd source is missing: {source}. Re-install the theme.")
+    subprocess.run(["sudo", "install", "-D", "-m", "755", str(script),
+                    str(SHUTDOWN_SCRIPT)], check=True)
+    for unit in SHUTDOWN_UNITS:
+        subprocess.run(["sudo", "install", "-D", "-m", "644", str(dropin),
+                        f"/etc/systemd/system/{unit}.service.d/omarchy-matrix.conf"],
+                       check=True)
+    subprocess.run(["sudo", "systemctl", "daemon-reload"], check=True)
+
+
 def stage(target, colours, theme_dir):
     background, foreground, accent, logo = colours
     if not (SOURCE / "omarchy.script").is_file():
@@ -1873,7 +1925,10 @@ def stage(target, colours, theme_dir):
     # The boot screen for Omarchy 4.6 (initcpio/install/omarchy-matrix-splash).
     # It lives with the theme, so it is root-owned and leaves with it.
     shutil.copy2(INITCPIO / "splash/MatrixSplash.qml", target / "MatrixSplash.qml")
-    (target / "Story.js").write_text(splash_story())
+    signature = splash_signature(theme_dir)
+    (target / "Story.js").write_text(splash_story(signature))
+    (target / "signature").write_text(
+        "".join(f"{name}={value}\n" for name, value in signature.items()))
 
     r, g, b = (int(BOOT_BACKGROUND_HEX[i:i + 2], 16) / 255 for i in (0, 2, 4))
     script = (target / "omarchy.script").read_text()
@@ -2066,6 +2121,9 @@ def main():
                                 str(INITCPIO_CONFIG)], check=True)
             install_splash_overlay()
             subprocess.run(["sudo", "plymouth-set-default-theme", THEME], check=True)
+            # Then let the current theme decide, as every shutdown will.
+            install_shutdown_switch()
+            subprocess.run(["sudo", str(SHUTDOWN_SCRIPT)], check=True)
 
             # The same rebuild, with the same log, as Omarchy's own.
             print("  Rebuilding the initramfs…", flush=True)

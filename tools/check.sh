@@ -329,6 +329,19 @@ check_early_backlight() {
   printf '100\n' >"$tmp/backlight/intel_backlight/max_brightness"
   printf '1\n' >"$tmp/backlight/intel_backlight/brightness"
   printf 'DEVICE=intel_backlight\nPERCENT=20\n' >"$tmp/config"
+  printf 'background=#000000\n' >"$tmp/signature"
+  cp "$tmp/signature" "$tmp/colors"
+  export OMARCHY_MATRIX_BACKLIGHT_SIGNATURE="$tmp/signature" OMARCHY_MATRIX_BACKLIGHT_COLORS="$tmp/colors"
+
+  # Under another theme the brightness is left alone.
+  printf 'background=#1c1c1e\n' >"$tmp/colors"
+  OMARCHY_MATRIX_BACKLIGHT_CONFIG="$tmp/config" \
+    OMARCHY_MATRIX_BACKLIGHT_ROOT="$tmp/backlight" \
+    sh -c '. "$1"; run_hook' sh "$hook" || fail "the early backlight hook fails under another theme"
+  [[ $(<"$tmp/backlight/intel_backlight/brightness") == 1 ]] ||
+    fail "the early backlight hook acts under another theme"
+  cp "$tmp/signature" "$tmp/colors"
+
   OMARCHY_MATRIX_BACKLIGHT_CONFIG="$tmp/config" \
     OMARCHY_MATRIX_BACKLIGHT_ROOT="$tmp/backlight" \
       sh -c 'root=/dev/mapper/root; . "$1"; run_hook; [[ $root == /dev/mapper/root ]]' sh "$hook" || {
@@ -345,6 +358,67 @@ check_early_backlight() {
     sh -c '. "$1"; run_hook' sh "$hook" || fail "the malformed hook fixture failed"
   [[ $(<"$tmp/backlight/intel_backlight/brightness") == 1 ]] ||
     fail "the early backlight hook accepts an unsafe device name"
+  unset OMARCHY_MATRIX_BACKLIGHT_SIGNATURE OMARCHY_MATRIX_BACKLIGHT_COLORS
+}
+
+# --- the theme decides --------------------------------------------------------
+# Picking another theme must leave Omarchy's screens at shutdown, and keep only
+# the screensaver rain that was picked in Stay Awake.
+
+check_theme_switch() {
+  section "another theme keeps Omarchy's screens"
+  local tmp script ours choice want got
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' RETURN
+  script="$ROOT/systemd/shutdown-theme"
+  ours=$(jq -r .plymouth.theme "$ROOT/provider.json")
+  grep -qx "ours=$ours" "$script" || fail "the shutdown script names another Plymouth theme than provider.json"
+
+  mkdir -p "$tmp/bin" "$tmp/var/lib/omarchy/login" "$tmp/usr/share/plymouth/themes/$ours"
+  cat >"$tmp/bin/plymouth-set-default-theme" <<'SH'
+#!/bin/bash
+(($#)) || exec cat "$STATE"
+printf '%s\n' "$1" >"$STATE"
+SH
+  chmod +x "$tmp/bin/plymouth-set-default-theme"
+  printf 'background=#000000\nforeground=#b2dde5\n' >"$tmp/usr/share/plymouth/themes/$ours/signature"
+
+  shutdown_case() { # <theme before> <published colors or -> <theme after>
+    printf '%s\n' "$1" >"$tmp/state"
+    rm -f "$tmp/var/lib/omarchy/login/colors"
+    [[ $2 == - ]] || printf '%b' "$2" >"$tmp/var/lib/omarchy/login/colors"
+    STATE="$tmp/state" OMARCHY_MATRIX_ETC_ROOT="$tmp" PATH="$tmp/bin:$PATH" bash "$script" ||
+      fail "the shutdown script fails ($1, $2)"
+    [[ $(<"$tmp/state") == "$3" ]] || fail "shutdown from $1 gives $(<"$tmp/state"), want $3"
+  }
+  local matrix='background=#000000\nforeground=#b2dde5\n' other='background=#1c1c1e\nforeground=#f5f5f7\n'
+  shutdown_case "$ours" "$other" omarchy
+  shutdown_case omarchy "$matrix" "$ours"
+  shutdown_case omarchy "$matrix# The boot splash did not take these colors.\n" "$ours"
+  shutdown_case "$ours" - omarchy
+  shutdown_case spinner "$matrix" spinner
+
+  # stand_down: the lock always goes back; the plugin stays only for a GPU rain
+  # picked in Stay Awake.
+  mkdir -p "$tmp/home/.local/state/omarchy"
+  for choice in gpu default matrix none; do
+    rm -f "$tmp/home/.local/state/omarchy/screensaver-rain"
+    [[ $choice == none ]] || echo "$choice" >"$tmp/home/.local/state/omarchy/screensaver-rain"
+    want="disable unlock"
+    [[ $choice != gpu ]] || want="keep unlock"
+    got=$(HOME="$tmp/home" bash -c '
+      source "$0" -h >/dev/null
+      plugin_enabled() { return 0; }
+      sync_plugin() { echo keep; }
+      omarchy-plugin-disable() { echo disable >&3; }
+      forget_plugin_list() { :; }
+      remove_lock_clone() { echo unlock; }
+      exec 3>&1
+      stand_down
+    ' "$ROOT/bin/omarchy-matrix" | tr '\n' ' ')
+    [[ ${got% } == "$want" ]] || fail "stand_down with the choice $choice does [${got% }], want [$want]"
+  done
+  unset -f shutdown_case
 }
 
 # --- the boot screen over Omarchy's splash ------------------------------------
@@ -380,6 +454,7 @@ check_splash_overlay() {
   cat >"$tmp/fixture/shell.qml" <<'QML'
 ShellRoot {
   property string phase: "splash"
+  readonly property var colors: theme.colors
   readonly property Password password: Password {
   }
   readonly property Layouts layouts: Layouts {
@@ -620,6 +695,11 @@ SH
 echo "reset" >>"$STUB_STATE/calls.log"
 printf '%s\n' "$1" >"$STUB_STATE/current_plymouth"
 SH
+  cat >"$root/fakebin/systemctl" <<'SH'
+#!/bin/bash
+[[ $* == daemon-reload ]] || exit 1
+echo "daemon-reload" >>"$STUB_STATE/calls.log"
+SH
   cat >"$root/fakebin/limine-mkinitcpio" <<'SH'
 #!/bin/bash
 echo "rebuild" >>"$STUB_STATE/calls.log"
@@ -647,6 +727,9 @@ uninstall_setup_case() { # <root> <theme> <current>: fresh fixtures
   touch "$root/etc/initcpio/hooks/omarchy-matrix-backlight" \
     "$root/etc/initcpio/install/omarchy-matrix-backlight" \
     "$root/etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf"
+  mkdir -p "$root/usr/local/lib/omarchy-matrix" "$root/etc/systemd/system/plymouth-reboot.service.d"
+  touch "$root/usr/local/lib/omarchy-matrix/shutdown-theme" \
+    "$root/etc/systemd/system/plymouth-reboot.service.d/omarchy-matrix.conf"
   printf 'x\n' >"$root/usr/share/plymouth/themes/$theme/$theme.plymouth"
   printf 'x\n' >"$root/usr/share/fonts/omarchy-matrix/face.ttf"
   printf '%s\n' "$3" >"$root/state/current_plymouth"
@@ -668,6 +751,8 @@ uninstall_assert_gone() { # <root> <theme>: every splash file is gone
     "$root/etc/initcpio/hooks/omarchy-matrix-backlight" \
     "$root/etc/initcpio/install/omarchy-matrix-backlight" \
     "$root/etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf" \
+    "$root/usr/local/lib/omarchy-matrix/shutdown-theme" \
+    "$root/etc/systemd/system/plymouth-reboot.service.d/omarchy-matrix.conf" \
     "$root/usr/share/plymouth/themes/$theme" \
     "$root/usr/share/fonts/omarchy-matrix"; do
     if [[ -e $f ]]; then
@@ -1164,29 +1249,39 @@ check_boot_leftovers() {
     boot_applied() { return 0; }
     splash_overlay_installed() { return 0; }
     splash_overlay_fits() { return 0; }
+    shutdown_switch_installed() { return 0; }
+    boot_signature_matches() { return 0; }
+    pack_in_effect() { return 0; }
+    on_live_background() { return 1; }
+    screensaver_flag_set() { return 1; }
+    lock_clone_enabled() { return 1; }
     cmd_status
   ' "$ROOT/bin/omarchy-matrix" || true)
   [[ $out == *"lines from the film"* ]] || fail "status applied row changed"
 
   # On but not drawing: each reason is named.
-  local installed fits want
-  for installed in 1 0; do
-    fits=1 want="boot on"
-    if ((installed == 0)); then want="splash has changed"; fi
-    out=$(HOME="$tmp/home" INSTALLED=$installed FITS=$fits bash -c '
+  local case want
+  for case in \
+    "1 0 0 0 not all screens" "0 1 0 0 splash has changed" \
+    "0 0 1 0 under this theme" "0 0 0 1 colors changed"; do
+    read -r installed fits effect signature want <<<"$case"
+    out=$(HOME="$tmp/home" INSTALLED=$installed FITS=$fits EFFECT=$effect SIGNATURE=$signature bash -c '
       source "$0" -h >/dev/null
       pack_version() { echo ""; }
       theme_removed() { return 1; }
-      pack_in_effect() { return 1; }
+      pack_in_effect() { return "$EFFECT"; }
       plugin_enabled() { return 1; }
       lock_clone_id() { return 1; }
+      lock_clone_enabled() { return 1; }
       current_theme() { echo other; }
       boot_applied() { return 0; }
       splash_overlay_installed() { return "$INSTALLED"; }
       splash_overlay_fits() { return "$FITS"; }
+      shutdown_switch_installed() { return 0; }
+      boot_signature_matches() { return "$SIGNATURE"; }
       cmd_status
     ' "$ROOT/bin/omarchy-matrix" || true)
-    [[ $out == *"$want"* ]] || fail "status does not say why the boot screen is off ($want)"
+    [[ $out == *"$want"* ]] || fail "status does not say why the boot screens are off ($want)"
   done
   out=$(HOME="$tmp/home" bash -c '
     source "$0" -h >/dev/null
@@ -1344,7 +1439,8 @@ PY
 
 check_shell install.sh uninstall.sh bin/omarchy-matrix lib/pack.sh tools/preview-plymouth.sh \
   tools/capture-showcase.sh tools/check.sh initcpio/hooks/omarchy-matrix-backlight \
-  initcpio/install/omarchy-matrix-backlight initcpio/install/omarchy-matrix-splash
+  initcpio/install/omarchy-matrix-backlight initcpio/install/omarchy-matrix-splash \
+  systemd/shutdown-theme
 check_python lib/*.py tools/*.py
 check_qml Service.qml MatrixRain.qml
 check_validate "$ROOT"
@@ -1354,6 +1450,7 @@ check_early_backlight
 check_early_backlight_removal
 check_early_backlight_paths
 check_splash_overlay
+check_theme_switch
 check_uninstall_removal
 check_keyline_guard
 check_sync_files

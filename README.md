@@ -64,7 +64,7 @@ There is nothing to switch. Omarchy's own menus decide, and the rain follows:
 | Desktop | **Appearance › Background.** The rain is one background in the list, and any other background stops it. A theme set starts on the rain. It always rains while the rain is the background, on mains and on battery, with windows open or not. |
 | Screensaver | **Omarchy.** The rain covers Omarchy's own screensaver whenever Omarchy opens it, unless a screensaver picker saved another choice. Your idle timing, Stay Awake, the key that ends it and the lock that follows it all stay Omarchy's. |
 | Lock | **The theme.** Rain behind the password field whenever the theme is on. The lock is derived from your own, never shipped as a copy, so Omarchy's PAM and fingerprint flows keep arriving. |
-| Boot | **`omarchy-matrix boot on`.** The lines from the film type while you enter the disk password, and two more on the way out, different for a shutdown and for a reboot. A wrong password shows ACCESS DENIED. `boot off` removes it. Either way it is one rebuild of the initramfs, and it asks for your password. |
+| Boot | **`omarchy-matrix boot on`.** The lines from the film type while you enter the disk password, and two more on the way out, different for a shutdown and for a reboot. A wrong password shows ACCESS DENIED. These screens follow the theme: under another theme they are Omarchy's own, with no password and no rebuild. `boot off` removes them. `boot on` and `boot off` rebuild the initramfs once and ask for your password. |
 
 The command line has five commands:
 
@@ -132,7 +132,7 @@ Automatic:
 | When | What happens |
 |---|---|
 | `omarchy theme set enter-the-matrix` | The pack comes back, and Omarchy starts on the rain |
-| `omarchy theme set <other>` | The pack stands down |
+| `omarchy theme set <other>` | The pack stands down, and boot, shutdown and reboot are Omarchy's |
 | `omarchy update` | The lock and the boot splash are derived again from the updated sources |
 
 Standing down means: the plugin is disabled, Omarchy's screensaver shows
@@ -140,8 +140,15 @@ without the rain, and **the lock clone is deleted**, with `omarchy plugin
 remove`, which is what re-enables Omarchy's own lock. Merely disabling it would
 leave you with no lock enabled at all.
 
-The boot splash is the exception and does not stand down: it belongs to the
-system, not to the theme.
+The boot, shutdown and reboot screens stand down too, without a password.
+Omarchy publishes the current theme's colors on every theme change. The boot
+screen reads them in the initramfs, and a small script reads them before each
+shutdown. They show the Matrix screens only for this theme's four `splash_*`
+colors.
+
+The screensaver is your own choice. If you picked the GPU rain in a Stay Awake
+menu, its plugin stays on under every theme. The pack reads that choice from
+`~/.local/state/omarchy/screensaver-rain`.
 
 ## Remove
 
@@ -193,6 +200,8 @@ bar:
 /etc/mkinitcpio.conf.d/99-omarchy-matrix-backlight.conf                 only while the Matrix boot splash is on
 /etc/initcpio/install/omarchy-matrix-splash                             only while the Matrix boot splash is on
 /etc/mkinitcpio.conf.d/99-omarchy-matrix-splash.conf                    only while the Matrix boot splash is on
+/usr/local/lib/omarchy-matrix/shutdown-theme                            only while the Matrix boot splash is on
+/etc/systemd/system/plymouth-*.service.d/omarchy-matrix.conf            only while the Matrix boot splash is on
 ```
 
 The lock and Plymouth theme are derived. The initcpio files are an additive

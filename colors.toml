@@ -2,9 +2,14 @@ mode = "dark"
 
 # Omarchy 4.6 draws the boot screen, the login screen and the startup cover in
 # these. Black, so that nothing changes colour around the Matrix boot screen,
-# with the prompt's ice blue on it. The accent stays the theme's green.
+# with the prompt's ice blue on it.
+#
+# These four are also how the boot and shutdown screens know this theme is the
+# current one. After a change here, run `omarchy-matrix boot on` again.
 splash_background = "#000000"
 splash_foreground = "#B2DDE5"
+splash_accent     = "#7BAE4E"
+splash_error      = "#E5484D"
 
 # --- soft-dark variant: the film's own shadows --------------------------------
 # The void (#080C08) is darker and colder than any black the film ever shows:

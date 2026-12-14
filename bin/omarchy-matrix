@@ -57,9 +57,9 @@ pack_set_paths
 # --- state ------------------------------------------------------------------
 
 # The desktop pieces are only IN EFFECT while the pack's theme is the current
-# one: picking another theme makes the theme-set hook call `suspend`. The boot
-# splash is the exception, because Plymouth belongs to the system and not to
-# the theme.
+# one: picking another theme makes the theme-set hook call `suspend`. The boot,
+# shutdown and reboot screens need no call: they stay installed and read the
+# current theme's colors when they draw.
 pack_in_effect() {
   [[ $(current_theme) == "$SLUG" ]]
 }
@@ -130,6 +130,8 @@ installed_pairs() {
   echo "$theme/initcpio/install/omarchy-matrix-splash|$SHARE_DIR/initcpio/install/omarchy-matrix-splash"
   echo "$theme/initcpio/99-omarchy-matrix-splash.conf|$SHARE_DIR/initcpio/99-omarchy-matrix-splash.conf"
   echo "$theme/initcpio/splash/MatrixSplash.qml|$SHARE_DIR/initcpio/splash/MatrixSplash.qml"
+  echo "$theme/systemd/shutdown-theme|$SHARE_DIR/systemd/shutdown-theme"
+  echo "$theme/systemd/omarchy-matrix.conf|$SHARE_DIR/systemd/omarchy-matrix.conf"
   echo "$theme/provider.json|$SHARE_DIR/provider.json"
 }
 
@@ -361,10 +363,15 @@ remove_lock_clone() {
   prune_backups
 }
 
-# Another theme stands everything down: nothing rains, and nothing of the pack
-# stays enabled. Nothing of Omarchy's stays disabled either.
+# Another theme stands everything down: the desktop rain goes with the
+# background, the lock is Omarchy's again, and nothing of Omarchy's stays
+# disabled. The one exception is the screensaver rain picked in Stay Awake.
 stand_down() {
-  ! plugin_enabled "$PLUGIN_ID" || omarchy-plugin-disable "$PLUGIN_ID" >/dev/null
+  if gpu_rain_chosen; then
+    sync_plugin || true
+  elif plugin_enabled "$PLUGIN_ID"; then
+    omarchy-plugin-disable "$PLUGIN_ID" >/dev/null
+  fi
   forget_plugin_list
   remove_lock_clone
 }
@@ -391,6 +398,7 @@ boot_leftovers() {
   boot_applied && return 1
   early_backlight_present && return 0
   splash_overlay_present && return 0
+  shutdown_switch_present && return 0
   matrix_theme_dir_present
 }
 
@@ -412,6 +420,9 @@ boot_off() {
   local rebuild=0
   if remove_early_backlight; then rebuild=1; fi
   if remove_splash_overlay; then rebuild=1; fi
+  if shutdown_switch_present; then
+    remove_shutdown_switch || return 1
+  fi
   if [[ $(current_plymouth_theme) == "$PLYMOUTH_THEME" ]]; then
     sudo plymouth-set-default-theme omarchy || return 1
     rebuild=1
@@ -546,10 +557,15 @@ cmd_status() {
     printf '  Stood down: the theme is %s. Back with Appearance › Theme › %s.\n' \
       "$(current_theme)" "$DISPLAY_NAME"
     # Stood down should mean nothing enabled. Say so instead of looking clean.
-    if plugin_enabled "$PLUGIN_ID" || lock_clone_id >/dev/null; then
+    if lock_clone_id >/dev/null || { ! gpu_rain_chosen && plugin_enabled "$PLUGIN_ID"; }; then
       printf '  \033[2mBut pieces of it are still up. Stand them down with: %s doctor\033[0m\n' "$SELF"
     fi
     echo
+    if gpu_rain_chosen && plugin_enabled "$PLUGIN_ID"; then
+      status_row on screensaver "GPU rain, chosen in Stay Awake"
+    elif gpu_rain_chosen; then
+      status_row off screensaver "GPU rain is chosen in Stay Awake, but its plugin is off. Repair: $SELF doctor"
+    fi
   else
     if ! plugin_enabled "$PLUGIN_ID"; then
       status_row off desktop "the rain plugin is off. Repair: $SELF doctor"
@@ -564,6 +580,8 @@ cmd_status() {
       # only covers that one. doctor must not overrule the choice.
       if screensaver_flag_set; then
         status_row off screensaver "Omarchy's screensaver is off. On again: omarchy toggle screensaver"
+      elif other_screensaver_chosen; then
+        status_row off screensaver "another screensaver is chosen in Stay Awake"
       else
         status_row on screensaver "rain over Omarchy's screensaver"
       fi
@@ -576,12 +594,16 @@ cmd_status() {
   fi
 
   if boot_applied; then
-    if ! splash_overlay_installed; then
-      status_row off boot "shutdown and reboot only. For the boot screen: $SELF boot on"
+    if ! splash_overlay_installed || ! shutdown_switch_installed; then
+      status_row off boot "not all screens follow the theme yet. Repair: $SELF boot on"
     elif ! splash_overlay_fits "$ROOT"; then
       status_row off boot "Omarchy's splash has changed, so its own boot screen shows. Shutdown and reboot keep the lines"
+    elif ! pack_in_effect; then
+      status_row off boot "Omarchy's own screens under this theme. The Matrix ones come back with $DISPLAY_NAME"
+    elif ! boot_signature_matches; then
+      status_row off boot "the theme's boot colors changed since the install. Repair: $SELF boot on"
     else
-      status_row on boot "the lines from the film, before login"
+      status_row on boot "the lines from the film, at boot, shutdown and reboot"
     fi
   elif boot_leftovers; then
     status_row off boot "files of the Matrix splash left behind. For the animation: $SELF boot on. To remove it all: $SELF boot off"
@@ -632,7 +654,7 @@ cmd_doctor() {
 
 # When the current theme stops being ours, the pack stands down. The lock
 # stands down by deleting the clone, not by disabling it: see remove_lock_clone.
-# The boot splash stays, since it belongs to the system rather than to the theme.
+# The boot screens stay installed, and show Omarchy's own under another theme.
 cmd_suspend() {
   # Remember what you left for. Omarchy overwrites current/theme.name before it
   # calls the theme-set hook, so this is the last moment anyone knows -- and

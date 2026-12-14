@@ -15,6 +15,7 @@ _matrix_keys='  // Keys arrive through an invisible TextInput'
 # What MatrixSplash.qml reads from Omarchy's shell. A renamed property would
 # leave a screen that looks right and answers wrong.
 _matrix_reads=('property string phase:' 'property real progress:' 'property string message:'
+  'readonly property var colors:'
   'readonly property Password password:' 'readonly property Layouts layouts:')
 
 # Writes the patched shell.qml and Splash.qml of $1 into $2, or fails and

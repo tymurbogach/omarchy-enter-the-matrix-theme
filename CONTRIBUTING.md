@@ -82,10 +82,10 @@ The two derived pieces are the two that can lock a user out.
   so that one is `boot on|off`.
   Up to 1.2.x each piece also had a switch of its own. Two answers to one
   question could disagree, and the user had to learn both.
-- Another theme stands everything down: nothing rains, and no plugin of the
-  pack stays enabled. A return to the theme brings it all back. The boot
-  splash is the one exception, because Plymouth belongs to the system and not
-  to the theme.
+- Another theme stands everything down: the desktop stops raining, the lock is
+  Omarchy's, and so are boot, shutdown and reboot. A return to the theme brings
+  it all back. The one exception is the screensaver rain picked in a Stay Awake
+  menu, which is the user's choice and keeps its plugin on.
 - Off removes what the piece wrote, also outside `$HOME`. A user who never
   uninstalls must still end up with a clean machine.
 - Nothing of Omarchy's stays disabled.
@@ -265,7 +265,8 @@ Now, under another theme:
 - `doctor` only syncs files, and stands down any piece that is still up.
 - `status` says so when pieces are up while the pack is stood down.
 
-The boot splash is the exception, because it belongs to the system.
+The boot screens stay installed and decide for themselves (see "Screens follow
+the theme").
 
 ### Updates, themes and menus
 
@@ -474,6 +475,21 @@ and adds `initcpio/splash/MatrixSplash.qml`.
   image's Qt modules.
 - The image has no fontconfig. Load a font by file, never by family name.
 - The overlay only draws. Keys and clicks stay Omarchy's.
+
+### Screens follow the theme
+
+A theme change from the menu has no terminal and no root. Never put `sudo` or
+a rebuild on that path. Both screens decide later, from the root-owned colors
+that Omarchy publishes on each theme change:
+
+- Boot: `MatrixSplash.qml` compares `shell.colors` with the signature in
+  `Story.js`. On a mismatch, Omarchy's screen shows.
+- Shutdown and reboot: `systemd/shutdown-theme` runs before plymouthd and sets
+  Plymouth's default to ours or to `omarchy`.
+
+The signature is the four `splash_*` colors of `colors.toml`. To test the boot
+gate, run the image's `ui/` once with these colors and once with another
+theme's.
 
 ### The Plymouth splash (shutdown, reboot, and boot before 4.6)
 

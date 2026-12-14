@@ -1,0 +1,26 @@
+#!/bin/bash
+# Picks Plymouth's theme for this shutdown or reboot: the Matrix one while the
+# Enter the Matrix theme is current, Omarchy's otherwise. systemd runs it as
+# root before plymouthd starts, so a theme change needs no password.
+#
+# Omarchy publishes the current theme's boot colors, root-owned, on every theme
+# change. The Matrix theme is current when they are the ones it was installed
+# with. Every file read here is root-owned.
+
+set -u
+
+root=${OMARCHY_MATRIX_ETC_ROOT:-}
+ours=omarchy-matrix
+published=$root/var/lib/omarchy/login/colors
+signature=$root/usr/share/plymouth/themes/$ours/signature
+
+current=$(plymouth-set-default-theme) || exit 0
+# A Plymouth theme somebody picked for themselves stays.
+[[ $current == omarchy || $current == "$ours" ]] || exit 0
+
+want=omarchy
+if [[ -r $published && -r $signature ]] &&
+  [[ $(grep -E '^[a-z]+=#' "$published") == "$(<"$signature")" ]]; then
+  want=$ours
+fi
+[[ $current == "$want" ]] || plymouth-set-default-theme "$want"

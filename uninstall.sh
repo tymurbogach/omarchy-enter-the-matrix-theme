@@ -109,6 +109,12 @@ if splash_overlay_present; then
   fi
 fi
 
+if shutdown_switch_present; then
+  echo "· removing the shutdown selector (needs your password)"
+  remove_shutdown_switch ||
+    echo "  skipped — remove the omarchy-matrix.conf drop-ins of the plymouth units later" >&2
+fi
+
 current_plymouth=$(current_plymouth_theme)
 
 # Only ours is taken back: another Plymouth theme somebody picked stays.

@@ -10,8 +10,12 @@ Rectangle {
 
   required property var shell
   color: "#000000"
-  // Without the box there is no prompt to see: leave Omarchy's screen.
-  visible: probe.status === Image.Ready
+  // Only while this theme is current: the splash colors are the current
+  // theme's. Without the box there is no prompt to see. Otherwise Omarchy's
+  // screen shows, untouched.
+  readonly property bool themed: ["background", "foreground", "accent", "error"]
+    .every(name => String(shell.colors[name]).toLowerCase() === Story.theme[name])
+  visible: themed && probe.status === Image.Ready
 
   readonly property real dpr: Screen.devicePixelRatio
   readonly property real cell: width * 0.32 / 21

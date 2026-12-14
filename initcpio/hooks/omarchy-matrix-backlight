@@ -5,11 +5,18 @@
 # The config rides in the active Matrix theme, so this hook does nothing when
 # the theme was not bundled into the current initramfs.
 run_hook() {
-    local config device percent max value backlight_root
+    local config device percent max value backlight_root signature colors
 
     config=${OMARCHY_MATRIX_BACKLIGHT_CONFIG:-/usr/share/plymouth/themes/omarchy-matrix/early-backlight.conf}
     backlight_root=${OMARCHY_MATRIX_BACKLIGHT_ROOT:-/sys/class/backlight}
     [ -r "$config" ] || return 0
+
+    # Only for the Matrix screen: under another theme the boot stays Omarchy's.
+    # systemd-stub hands the current theme's colors over from the ESP.
+    signature=${OMARCHY_MATRIX_BACKLIGHT_SIGNATURE:-/usr/share/plymouth/themes/omarchy-matrix/signature}
+    colors=${OMARCHY_MATRIX_BACKLIGHT_COLORS:-/.extra/global_credentials/omarchy-splash.cred}
+    [ -r "$signature" ] && [ -r "$colors" ] || return 0
+    [ "$(grep -E '^[a-z]+=#' "$colors")" = "$(cat "$signature")" ] || return 0
 
     # The file is generated from one active /sys/class/backlight entry at
     # `omarchy-matrix boot on` time. Parse only the two exact assignments the

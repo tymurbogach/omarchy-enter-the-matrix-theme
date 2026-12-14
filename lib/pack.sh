@@ -234,6 +234,61 @@ splash_overlay_present() {
   [[ -e $SPLASH_HOOK || -e $SPLASH_CONFIG ]]
 }
 
+# Shutdown and reboot follow the theme through one script that systemd runs
+# before each of Plymouth's exit units.
+SHUTDOWN_SCRIPT="$ETC_ROOT/usr/local/lib/omarchy-matrix/shutdown-theme"
+SHUTDOWN_DROPINS=()
+for unit in plymouth-reboot plymouth-poweroff plymouth-halt plymouth-kexec; do
+  SHUTDOWN_DROPINS+=("$ETC_ROOT/etc/systemd/system/$unit.service.d/omarchy-matrix.conf")
+done
+unset unit
+
+shutdown_switch_installed() {
+  local dropin
+  [[ -x $SHUTDOWN_SCRIPT ]] || return 1
+  for dropin in "${SHUTDOWN_DROPINS[@]}"; do
+    [[ -e $dropin ]] || return 1
+  done
+}
+
+shutdown_switch_present() {
+  local file
+  for file in "$SHUTDOWN_SCRIPT" "${SHUTDOWN_DROPINS[@]}"; do
+    [[ ! -e $file ]] || return 0
+  done
+  return 1
+}
+
+# The units stop naming the script before it goes.
+remove_shutdown_switch() {
+  shutdown_switch_present || return 1
+  sudo rm -f "${SHUTDOWN_DROPINS[@]}" &&
+    sudo systemctl daemon-reload &&
+    sudo rm -f "$SHUTDOWN_SCRIPT"
+}
+
+# Whether the colors Omarchy published last are the ones this theme was
+# installed with. The boot screen and the shutdown script ask the same.
+boot_signature_matches() {
+  local signature="$ETC_ROOT/usr/share/plymouth/themes/$PLYMOUTH_THEME/signature"
+  local published="$ETC_ROOT/var/lib/omarchy/login/colors"
+  [[ -r $signature && -r $published ]] &&
+    [[ $(grep -E '^[a-z]+=#' "$published") == "$(<"$signature")" ]]
+}
+
+# The rain picked for the screensaver in Stay Awake is the user's choice and
+# not the theme's: the plugin that draws it stays under every theme.
+gpu_rain_chosen() {
+  [[ $(cat "$HOME/.local/state/omarchy/screensaver-rain" 2>/dev/null) == gpu ]]
+}
+
+# Another screensaver picked in Stay Awake: the GPU rain stays off it.
+other_screensaver_chosen() {
+  local choice
+  choice=$(cat "$HOME/.local/state/omarchy/screensaver-rain" 2>/dev/null) || return 1
+  [[ -n $choice && $choice != gpu ]]
+}
+
 # Whether the hook can still draw over the splash that Omarchy ships now. Asks
 # the hook itself, so there is one definition of "fits".
 splash_overlay_fits() { # <pack root>
